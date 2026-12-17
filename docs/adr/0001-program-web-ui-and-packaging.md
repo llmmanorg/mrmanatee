@@ -72,7 +72,9 @@ The mobile shells are small:
   `http://127.0.0.1:<port>/#key=<key>` in a `WebView`. A second JNI hook
   performs the documented play-from-search intent (ADR 0004).
 * iOS (`ios/`): `AppDelegate` and a `WKWebView` (Swift) start the same server
-  through a C function exported by a static library, ask for microphone
+  through a C function exported by a static library (`libmrmanatee_mobile.a`,
+  linked by path because the crate also builds a dynamic library for Android;
+  arm64 only, so the Intel simulator architecture is excluded), ask for microphone
   access, and open the YouTube Music link with `UIApplication.open`.
 
 Android's loopback is shared by all apps on the phone, so any other app could

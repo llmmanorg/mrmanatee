@@ -12,10 +12,10 @@ NOT VERIFIED.
 | Platform | Label | Command behind it |
 |---|---|---|
 | Linux | BUILT AND RUN HERE | `scripts/docker-linux.sh cargo build --release -p mrmanatee`, then `mrmanatee serve` with its page open in a real browser, recorded by `scripts/record-demo.sh`. Run with test clips as the audio source: there is no audio device on the development machine, so capture from a real microphone is NOT VERIFIED |
-| macOS | TYPE-CHECKED HERE ONLY | `cargo check -p mrmanatee-core -p mrmanatee-audio --features mrmanatee-audio/device --target aarch64-apple-darwin`. Only the core and audio crates; the whole program needs the target's C toolchain (the TLS library compiles C), which the development machine lacks. CI builds and tests it |
+| macOS | TYPE-CHECKED HERE ONLY | `cargo check -p mrmanatee-core -p mrmanatee-audio --features mrmanatee-audio/device --target aarch64-apple-darwin`. Only the core and audio crates; the whole program needs the target's C toolchain (the TLS library compiles C), which the development machine lacks. The CI job `build and test the program (macos-latest)` builds and tests it, and passed on the pull request that fixed its test build |
 | Windows | TYPE-CHECKED HERE ONLY | the same command with `--target x86_64-pc-windows-gnu`. CI builds and tests it |
 | Android | BUILT HERE | `scripts/docker-android.sh ./gradlew --no-daemon assembleDebug` (arm64-v8a APK, 6.4 MB). Not run: there is no device and no way to run an emulator on the development machine, which can start Linux virtual machines only |
-| iOS | TYPE-CHECKED HERE ONLY | the check above with `--target aarch64-apple-ios` covers the core and audio crates only. The Swift shell, the C interface and the Xcode project definition are NOT VERIFIED; they are built by the `ios-simulator` CI job |
+| iOS | TYPE-CHECKED HERE ONLY | the check above with `--target aarch64-apple-ios` covers the core and audio crates only. The Swift shell, the C interface and the Xcode project definition are NOT VERIFIED; they are built by the CI job `iOS app for the simulator (unsigned)`, which passed on the pull request that fixed its link; it also checks that the app has no dynamic `libmrmanatee_mobile` reference and contains `_mrmanatee_start`. The app was not run |
 
 Playback hand-off, per claim:
 

@@ -145,7 +145,9 @@ async fn wake_phrase_measurements() {
                 .collect()
         };
         let (r, h) = (norm(reference), norm(hyp));
-        (strsim::generic_levenshtein(&r, &h), r.len())
+        let errors =
+            strsim::generic_levenshtein::<Vec<String>, Vec<String>, &String, &String>(&r, &h);
+        (errors, r.len())
     };
     let (errs, words) = transcripts.iter().fold((0, 0), |a, t| {
         let (e, n) = wer(t.0["text"].as_str().unwrap(), &t.1);

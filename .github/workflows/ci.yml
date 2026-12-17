@@ -91,6 +91,24 @@ jobs:
           xcodebuild -project ios/MrManatee.xcodeproj -scheme MrManatee \
             -sdk iphonesimulator -configuration Debug \
             -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build
+      - name: Check that the Rust library is linked statically
+        run: |
+          app=ios/build/Build/Products/Debug-iphonesimulator/MrManatee.app
+          found=0
+          while IFS= read -r f; do
+            file "$f" | grep -q Mach-O || continue
+            if otool -L "$f" | grep -q libmrmanatee_mobile; then
+              echo "$f references a libmrmanatee_mobile dynamic library"
+              exit 1
+            fi
+            if nm "$f" 2>/dev/null | grep -Eq ' [Tt] _mrmanatee_start$'; then
+              found=1
+            fi
+          done < <(find "$app" -type f)
+          if [ "$found" != 1 ]; then
+            echo "_mrmanatee_start is not in the app"
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mrmanatee-ios-simulator

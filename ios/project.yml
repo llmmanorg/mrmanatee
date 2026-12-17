@@ -37,10 +37,13 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/Bridging-Header.h
         GENERATE_INFOPLIST_FILE: NO
-        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/../target/aarch64-apple-ios-sim/release
-        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/../target/aarch64-apple-ios/release
+        # The Rust library is built for arm64 only, for the simulator and the device.
+        ARCHS: arm64
+        "RUST_TARGET[sdk=iphonesimulator*]": aarch64-apple-ios-sim
+        "RUST_TARGET[sdk=iphoneos*]": aarch64-apple-ios
         OTHER_LDFLAGS:
-          - -lmrmanatee_mobile
+          # The static archive by path: -l would pick the dylib the crate also builds.
+          - $(SRCROOT)/../target/$(RUST_TARGET)/release/libmrmanatee_mobile.a
           - -framework
           - AudioToolbox
           - -framework
@@ -58,8 +61,4 @@ targets:
         script: |
           export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
           cd "$SRCROOT/.."
-          case "$PLATFORM_NAME" in
-            iphonesimulator) TARGET=aarch64-apple-ios-sim ;;
-            *) TARGET=aarch64-apple-ios ;;
-          esac
-          cargo build --release -p mrmanatee-mobile --target "$TARGET"
+          cargo build --release -p mrmanatee-mobile --target "$RUST_TARGET"

@@ -223,7 +223,13 @@ xcodegen generate --spec ios/project.yml --project ios
 xcodebuild -project ios/MrManatee.xcodeproj -scheme MrManatee -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO build
 ```
 
-CI does the same unsigned for the simulator.
+The app links the static archive `libmrmanatee_mobile.a`, which the "Build Rust
+library" phase builds for the SDK: `aarch64-apple-ios-sim` for the simulator and
+`aarch64-apple-ios` for a device. Only arm64 is built, so the Intel simulator
+architecture is excluded.
+
+CI does the same unsigned for the simulator and then checks that the app has no
+dynamic `libmrmanatee_mobile` reference and contains `_mrmanatee_start`.
 
 ### Headless command line
 
