@@ -1,0 +1,65 @@
+# Project definition for XcodeGen (https://github.com/yonaskolb/XcodeGen, MIT).
+#   xcodegen generate --spec ios/project.yml --project ios
+# The Rust library is built by the "Build Rust library" phase.
+name: MrManatee
+options:
+  bundleIdPrefix: org.llmman
+  deploymentTarget:
+    iOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  MrManatee:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Resources
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Mr. Manatee
+        UILaunchScreen: {}
+        NSMicrophoneUsageDescription: Mr. Manatee listens for your wake phrase and your commands and sends the audio only to the llmman you configured.
+        # The page is served by this app on 127.0.0.1.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.llmman.mrmanatee
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/Sources/Bridging-Header.h
+        GENERATE_INFOPLIST_FILE: NO
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/../target/aarch64-apple-ios-sim/release
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/../target/aarch64-apple-ios/release
+        OTHER_LDFLAGS:
+          - -lmrmanatee_mobile
+          - -framework
+          - AudioToolbox
+          - -framework
+          - CoreAudio
+          - -framework
+          - CoreFoundation
+          - -framework
+          - AVFoundation
+          - -framework
+          - Security
+          - -liconv
+    preBuildScripts:
+      - name: Build Rust library
+        basedOnDependencyAnalysis: false
+        script: |
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+          cd "$SRCROOT/.."
+          case "$PLATFORM_NAME" in
+            iphonesimulator) TARGET=aarch64-apple-ios-sim ;;
+            *) TARGET=aarch64-apple-ios ;;
+          esac
+          cargo build --release -p mrmanatee-mobile --target "$TARGET"

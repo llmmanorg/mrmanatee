@@ -1,0 +1,8 @@
+/target
+**/target
+*.log
+*.wav.tmp
+.DS_Store
+/ios/build
+/ios/MrManatee.xcodeproj
+/.ci-cache

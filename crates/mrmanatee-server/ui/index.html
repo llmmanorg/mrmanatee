@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mr. Manatee</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="keybox" hidden>
+    <form id="key-form" class="sheet">
+      <h2>Access key</h2>
+      <p class="small">This Mr. Manatee needs an access key. It is kept in this browser only and sent with every request to this address.</p>
+      <label for="key-input">Access key</label>
+      <input id="key-input" type="password" autocomplete="off">
+      <p id="key-error" class="error" role="alert"></p>
+      <div class="row"><button type="submit" class="primary">Connect</button></div>
+    </form>
+  </aside>
+  <main id="app">
+    <header>
+      <img src="manatee.svg" alt="" width="44" height="44">
+      <h1>Mr. Manatee</h1>
+      <span id="mic-pill" class="pill off" role="status">Microphone off</span>
+      <button id="open-settings" class="icon-btn" aria-label="Settings">Settings</button>
+    </header>
+
+    <section id="status" class="card state-idle" aria-live="polite">
+      <div id="state-name" class="state-name">Idle</div>
+      <div id="state-detail" class="state-detail"></div>
+    </section>
+
+    <section class="card">
+      <p id="hint" class="hint"></p>
+      <p id="source" class="small" hidden></p>
+      <div class="row">
+        <button id="listen" class="primary">Start listening</button>
+        <button id="ptt" class="secondary">Talk now</button>
+      </div>
+      <form id="typed" class="row">
+        <input id="typed-input" type="text" placeholder="Or type a command, e.g. play Nirvana" autocomplete="off" autocapitalize="off">
+        <button type="submit" class="secondary">Send</button>
+      </form>
+    </section>
+
+    <section class="card" id="result" hidden>
+      <h2>Last request</h2>
+      <dl>
+        <dt>Heard</dt><dd id="r-heard"></dd>
+        <dt>Understood</dt><dd id="r-intent"></dd>
+        <dt>Handed to YouTube Music</dt><dd id="r-action"></dd>
+        <dt id="r-note-label" hidden>Note</dt><dd id="r-note" hidden></dd>
+      </dl>
+    </section>
+
+    <footer>
+      <p>Audio goes only to your llmman and is never stored.</p>
+      <p>Not affiliated with or endorsed by Google or YouTube.</p>
+    </footer>
+  </main>
+
+  <aside id="settings" hidden>
+    <div class="sheet">
+      <h2>Settings</h2>
+      <form id="settings-form">
+        <fieldset>
+          <legend>Wake phrase</legend>
+          <label id="presets-label">Choose a phrase</label>
+          <div id="presets" class="chips" role="group" aria-labelledby="presets-label"></div>
+          <label for="phrase">Or type your own</label>
+          <input id="phrase" type="text" autocomplete="off">
+          <p class="small">The default is Mr. Manatee. Spoken variants such as "Mister Manatee" also work. A phrase that a device's built-in assistant also listens for will wake both.</p>
+        </fieldset>
+        <fieldset>
+          <legend>llmman</legend>
+          <label for="llm-url">Address</label>
+          <input id="llm-url" type="text" autocomplete="off">
+          <label for="llm-key">API key (optional)</label>
+          <input id="llm-key" type="password" autocomplete="off">
+          <label class="check small"><input id="llm-key-clear" type="checkbox"> Remove the stored key</label>
+          <label for="speech-model">Speech model</label>
+          <input id="speech-model" type="text" autocomplete="off">
+          <label for="chat-model">Chat model</label>
+          <input id="chat-model" type="text" autocomplete="off">
+          <label for="tts-model">Spoken replies model (optional)</label>
+          <input id="tts-model" type="text" autocomplete="off">
+          <button type="button" id="check" class="secondary">Test connection</button>
+          <p id="check-result" class="small"></p>
+        </fieldset>
+        <fieldset>
+          <legend>YouTube Data API key (optional)</legend>
+          <input id="yt-key" type="password" autocomplete="off">
+          <label class="check small"><input id="yt-key-clear" type="checkbox"> Remove the stored key</label>
+          <p class="small">With a key you supply, Mr. Manatee asks the official YouTube Data API for the best match and opens it directly. Without one it opens a YouTube Music search. Requests are made under the <a href="https://developers.google.com/youtube/terms/api-services-terms-of-service" target="_blank" rel="noreferrer">YouTube API Services Terms</a> and the <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">Google Privacy Policy</a>.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Listening</legend>
+          <label class="check"><input id="listen-start" type="checkbox"> Start listening when the program starts</label>
+        </fieldset>
+        <fieldset id="server-set">
+          <legend>This web UI</legend>
+          <label for="srv-bind">Address</label>
+          <input id="srv-bind" type="text" autocomplete="off">
+          <label for="srv-port">Port</label>
+          <input id="srv-port" type="text" inputmode="numeric" autocomplete="off">
+          <label for="srv-key">Access key (required for any address except localhost)</label>
+          <input id="srv-key" type="password" autocomplete="off">
+          <label for="srv-hosts">Other host names to accept (comma separated)</label>
+          <input id="srv-hosts" type="text" autocomplete="off">
+          <p class="small">Address, port, access key and host names apply the next time the program starts.</p>
+        </fieldset>
+        <p id="settings-error" class="error" role="alert"></p>
+        <div class="row">
+          <button type="submit" id="settings-save" class="primary">Save</button>
+          <button type="button" id="close-settings" class="secondary">Close</button>
+        </div>
+      </form>
+      <p class="small">Mr. Manatee is not affiliated with or endorsed by Google or YouTube. The preset phrases are only words you can choose and imply no connection with any other product.</p>
+    </div>
+  </aside>
+  <script src="app.js"></script>
+</body>
+</html>

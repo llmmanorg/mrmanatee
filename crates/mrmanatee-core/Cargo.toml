@@ -1,0 +1,16 @@
+[package]
+name = "mrmanatee-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Mr. Manatee core types: configuration, wake phrase matching, intents, actions, state machine"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+strsim.workspace = true
+rphonetic.workspace = true

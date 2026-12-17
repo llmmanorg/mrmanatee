@@ -1,0 +1,25 @@
+[package]
+name = "mrmanatee-music"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Mr. Manatee music: turns a play request into a hand-off to the official YouTube Music client"
+
+[features]
+default = ["desktop"]
+# Launch URLs in the user's default browser (desktop operating systems).
+desktop = ["dep:open"]
+
+[dependencies]
+mrmanatee-core.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+open = { version = "5", optional = true }
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock = "0.6"

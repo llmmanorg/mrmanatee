@@ -1,0 +1,295 @@
+{
+ "voice": "llmman /v1/audio/speech, model hf.co/ggml-org/Soprano-1.1-80M-GGUF:latest",
+ "clips": [
+  {
+   "file": "pos-mr-manatee-00.wav",
+   "text": "Mr. Manatee, play Nirvana.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play Nirvana"
+  },
+  {
+   "file": "pos-mr-manatee-01.wav",
+   "text": "Mr. Manatee, play Bohemian Rhapsody by Queen.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play Bohemian Rhapsody by Queen"
+  },
+  {
+   "file": "pos-mr-manatee-02.wav",
+   "text": "Mr. Manatee, play the album Rumours by Fleetwood Mac.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play the album Rumours by Fleetwood Mac"
+  },
+  {
+   "file": "pos-mr-manatee-03.wav",
+   "text": "Mr. Manatee, play some relaxing jazz.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play some relaxing jazz"
+  },
+  {
+   "file": "pos-mr-manatee-04.wav",
+   "text": "Mr. Manatee, play my workout playlist.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play my workout playlist"
+  },
+  {
+   "file": "pos-mr-manatee-05.wav",
+   "text": "Mr. Manatee, play songs by Taylor Swift.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play songs by Taylor Swift"
+  },
+  {
+   "file": "pos-mr-manatee-06.wav",
+   "text": "Mr. Manatee, play Daft Punk.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play Daft Punk"
+  },
+  {
+   "file": "pos-mr-manatee-07.wav",
+   "text": "Mr. Manatee, play Blue in Green by Miles Davis.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play Blue in Green by Miles Davis"
+  },
+  {
+   "file": "pos-mr-manatee-08.wav",
+   "text": "Mr. Manatee, play some classical piano.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play some classical piano"
+  },
+  {
+   "file": "pos-mr-manatee-09.wav",
+   "text": "Mr. Manatee, play Abbey Road by The Beatles.",
+   "kind": "positive",
+   "phrase_slug": "mr-manatee",
+   "phrase": "Mr. Manatee",
+   "command": "play Abbey Road by The Beatles"
+  },
+  {
+   "file": "pos-alexa-00.wav",
+   "text": "Alexa, play Nirvana.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play Nirvana"
+  },
+  {
+   "file": "pos-alexa-01.wav",
+   "text": "Alexa, play Bohemian Rhapsody by Queen.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play Bohemian Rhapsody by Queen"
+  },
+  {
+   "file": "pos-alexa-02.wav",
+   "text": "Alexa, play the album Rumours by Fleetwood Mac.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play the album Rumours by Fleetwood Mac"
+  },
+  {
+   "file": "pos-alexa-03.wav",
+   "text": "Alexa, play some relaxing jazz.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play some relaxing jazz"
+  },
+  {
+   "file": "pos-alexa-04.wav",
+   "text": "Alexa, play my workout playlist.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play my workout playlist"
+  },
+  {
+   "file": "pos-alexa-05.wav",
+   "text": "Alexa, play songs by Taylor Swift.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play songs by Taylor Swift"
+  },
+  {
+   "file": "pos-alexa-06.wav",
+   "text": "Alexa, play Daft Punk.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play Daft Punk"
+  },
+  {
+   "file": "pos-alexa-07.wav",
+   "text": "Alexa, play Blue in Green by Miles Davis.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play Blue in Green by Miles Davis"
+  },
+  {
+   "file": "pos-alexa-08.wav",
+   "text": "Alexa, play some classical piano.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play some classical piano"
+  },
+  {
+   "file": "pos-alexa-09.wav",
+   "text": "Alexa, play Abbey Road by The Beatles.",
+   "kind": "positive",
+   "phrase_slug": "alexa",
+   "phrase": "Alexa",
+   "command": "play Abbey Road by The Beatles"
+  },
+  {
+   "file": "pos-sunny-lagoon-00.wav",
+   "text": "Sunny Lagoon, play Nirvana.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play Nirvana"
+  },
+  {
+   "file": "pos-sunny-lagoon-01.wav",
+   "text": "Sunny Lagoon, play Bohemian Rhapsody by Queen.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play Bohemian Rhapsody by Queen"
+  },
+  {
+   "file": "pos-sunny-lagoon-02.wav",
+   "text": "Sunny Lagoon, play the album Rumours by Fleetwood Mac.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play the album Rumours by Fleetwood Mac"
+  },
+  {
+   "file": "pos-sunny-lagoon-03.wav",
+   "text": "Sunny Lagoon, play some relaxing jazz.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play some relaxing jazz"
+  },
+  {
+   "file": "pos-sunny-lagoon-04.wav",
+   "text": "Sunny Lagoon, play my workout playlist.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play my workout playlist"
+  },
+  {
+   "file": "pos-sunny-lagoon-05.wav",
+   "text": "Sunny Lagoon, play songs by Taylor Swift.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play songs by Taylor Swift"
+  },
+  {
+   "file": "pos-sunny-lagoon-06.wav",
+   "text": "Sunny Lagoon, play Daft Punk.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play Daft Punk"
+  },
+  {
+   "file": "pos-sunny-lagoon-07.wav",
+   "text": "Sunny Lagoon, play Blue in Green by Miles Davis.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play Blue in Green by Miles Davis"
+  },
+  {
+   "file": "pos-sunny-lagoon-08.wav",
+   "text": "Sunny Lagoon, play some classical piano.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play some classical piano"
+  },
+  {
+   "file": "pos-sunny-lagoon-09.wav",
+   "text": "Sunny Lagoon, play Abbey Road by The Beatles.",
+   "kind": "positive",
+   "phrase_slug": "sunny-lagoon",
+   "phrase": "Sunny Lagoon",
+   "command": "play Abbey Road by The Beatles"
+  },
+  {
+   "file": "neg-00.wav",
+   "text": "What is the weather like today.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-01.wav",
+   "text": "play Nirvana.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-02.wav",
+   "text": "Turn off the kitchen lights.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-03.wav",
+   "text": "I think we should leave at noon.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-04.wav",
+   "text": "Please pass the salt.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-05.wav",
+   "text": "Dinner will be ready in ten minutes.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-06.wav",
+   "text": "Did you see the match last night.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-07.wav",
+   "text": "The manatee is a gentle animal.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-08.wav",
+   "text": "Hello there, how are you.",
+   "kind": "negative"
+  },
+  {
+   "file": "neg-09.wav",
+   "text": "Can you play some music.",
+   "kind": "negative"
+  }
+ ]
+}

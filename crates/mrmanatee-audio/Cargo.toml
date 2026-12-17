@@ -1,0 +1,20 @@
+[package]
+name = "mrmanatee-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Mr. Manatee audio pipeline: WAV, resampling to 16 kHz mono, voice activity gate, earcons, optional device capture"
+
+[features]
+default = []
+# Microphone capture and earcon playback through the operating system's audio API.
+device = ["dep:cpal"]
+
+[dependencies]
+mrmanatee-core.workspace = true
+hound.workspace = true
+rubato.workspace = true
+earshot.workspace = true
+cpal = { version = "0.18", optional = true }

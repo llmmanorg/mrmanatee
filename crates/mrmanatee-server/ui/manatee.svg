@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Mr. Manatee">
+  <g stroke="none">
+    <rect width="128" height="128" rx="28" fill="#12425f"/>
+    <path d="M0 100 Q16 92 32 100 T64 100 T96 100 T128 100 V128 H0 Z" fill="#0d3249"/>
+    <path d="M92 70 C100 60 116 56 124 60 C128 68 128 82 124 90 C116 94 100 88 92 82 Z" fill="#8ea6b4"/>
+    <path d="M18 76 C18 52 40 40 64 42 C86 44 100 56 100 74 C100 90 84 98 62 98 C36 98 18 90 18 76 Z" fill="#a9bcc7"/>
+    <path d="M52 82 C56 96 70 100 78 94 C70 92 60 88 52 82 Z" fill="#8ea6b4"/>
+    <circle cx="38" cy="68" r="3.8" fill="#12303f"/>
+    <circle cx="39.2" cy="66.8" r="1.2" fill="#ffffff"/>
+    <ellipse cx="22" cy="77" rx="3.2" ry="2.4" fill="#12303f"/>
+  </g>
+  <path d="M25 84 q-7 3 -11 0 M26 88 q-7 4 -12 3" stroke="#d9e4ea" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+</svg>

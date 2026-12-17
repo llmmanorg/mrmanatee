@@ -1,0 +1,34 @@
+[package]
+name = "mrmanatee"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Mr. Manatee: a voice assistant that plays music in YouTube Music, with a web UI on a local port"
+default-run = "mrmanatee"
+
+[[bin]]
+name = "mrmanatee"
+path = "src/main.rs"
+
+[features]
+default = ["device"]
+# Microphone capture and earcon playback through the operating system.
+device = ["mrmanatee-server/device"]
+
+[dependencies]
+mrmanatee-core.workspace = true
+mrmanatee-llmman.workspace = true
+mrmanatee-audio.workspace = true
+mrmanatee-music = { workspace = true, features = ["desktop"] }
+mrmanatee-engine.workspace = true
+mrmanatee-server.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+clap.workspace = true
+dirs = "6"
+
+[dev-dependencies]
+wiremock = "0.6"

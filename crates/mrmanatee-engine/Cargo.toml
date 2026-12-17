@@ -1,0 +1,21 @@
+[package]
+name = "mrmanatee-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Mr. Manatee engine: wake handling, llmman round trip, music hand-off, state events"
+
+[dependencies]
+mrmanatee-core.workspace = true
+mrmanatee-llmman.workspace = true
+mrmanatee-audio.workspace = true
+mrmanatee-music.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+wiremock = "0.6"
+strsim.workspace = true

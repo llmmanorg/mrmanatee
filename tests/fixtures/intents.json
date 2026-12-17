@@ -1,0 +1,155 @@
+{
+ "note": "Typed commands with the expected interpretation. Written for this project.",
+ "cases": [
+  {
+   "said": "play Nirvana",
+   "skill": "music.play",
+   "artist": "Nirvana"
+  },
+  {
+   "said": "play Daft Punk",
+   "skill": "music.play",
+   "artist": "Daft Punk"
+  },
+  {
+   "said": "play some Taylor Swift",
+   "skill": "music.play",
+   "artist": "Taylor Swift"
+  },
+  {
+   "said": "put on some Miles Davis",
+   "skill": "music.play",
+   "artist": "Miles Davis"
+  },
+  {
+   "said": "play songs by Radiohead",
+   "skill": "music.play",
+   "artist": "Radiohead"
+  },
+  {
+   "said": "play Bohemian Rhapsody by Queen",
+   "skill": "music.play",
+   "artist": "Queen",
+   "song": "Bohemian Rhapsody"
+  },
+  {
+   "said": "play Blue in Green by Miles Davis",
+   "skill": "music.play",
+   "artist": "Miles Davis",
+   "song": "Blue in Green"
+  },
+  {
+   "said": "play Imagine",
+   "skill": "music.play",
+   "song": "Imagine"
+  },
+  {
+   "said": "could you play Hotel California by the Eagles",
+   "skill": "music.play",
+   "artist": "the Eagles",
+   "song": "Hotel California"
+  },
+  {
+   "said": "play the song Yesterday",
+   "skill": "music.play",
+   "song": "Yesterday"
+  },
+  {
+   "said": "play the album Rumours by Fleetwood Mac",
+   "skill": "music.play",
+   "artist": "Fleetwood Mac",
+   "album": "Rumours"
+  },
+  {
+   "said": "play Abbey Road by The Beatles",
+   "skill": "music.play",
+   "artist": "The Beatles",
+   "album": "Abbey Road"
+  },
+  {
+   "said": "play the album Kind of Blue",
+   "skill": "music.play",
+   "album": "Kind of Blue"
+  },
+  {
+   "said": "play my workout playlist",
+   "skill": "music.play",
+   "playlist": "workout"
+  },
+  {
+   "said": "play the playlist Morning Coffee",
+   "skill": "music.play",
+   "playlist": "Morning Coffee"
+  },
+  {
+   "said": "play some relaxing jazz",
+   "skill": "music.play",
+   "query": "relaxing jazz"
+  },
+  {
+   "said": "play some classical piano",
+   "skill": "music.play",
+   "query": "classical piano"
+  },
+  {
+   "said": "play upbeat music for a party",
+   "skill": "music.play",
+   "query": "upbeat music for a party"
+  },
+  {
+   "said": "play rock music from the nineties",
+   "skill": "music.play",
+   "query": "rock music from the nineties"
+  },
+  {
+   "said": "please play Coldplay",
+   "skill": "music.play",
+   "artist": "Coldplay"
+  },
+  {
+   "said": "I want to listen to Beyonce",
+   "skill": "music.play",
+   "artist": "Beyonce"
+  },
+  {
+   "said": "play Lithium by Nirvana",
+   "skill": "music.play",
+   "artist": "Nirvana",
+   "song": "Lithium"
+  },
+  {
+   "said": "play the Bach cello suites",
+   "skill": "music.play",
+   "query": "Bach cello suites"
+  },
+  {
+   "said": "play AC/DC",
+   "skill": "music.play",
+   "artist": "AC/DC"
+  },
+  {
+   "said": "what is the weather like today",
+   "skill": "none"
+  },
+  {
+   "said": "turn off the kitchen lights",
+   "skill": "none"
+  },
+  {
+   "said": "set a timer for ten minutes",
+   "skill": "none"
+  },
+  {
+   "said": "what time is it",
+   "skill": "none"
+  },
+  {
+   "said": "tell me a joke",
+   "skill": "none"
+  },
+  {
+   "said": "call my mother",
+   "skill": "none"
+  }
+ ]
+}
