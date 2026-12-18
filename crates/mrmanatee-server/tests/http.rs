@@ -80,6 +80,8 @@ async fn rig_with(server_cfg: ServerConfig, feed: Option<PathBuf>, transcript: &
         },
         music: mrmanatee_core::MusicConfig {
             youtube_api_key: Some("yt-secret-value".into()),
+            playback: mrmanatee_core::PlaybackMode::Handoff,
+            ..Default::default()
         },
         server: server_cfg.clone(),
         ..Config::default()
@@ -133,9 +135,29 @@ async fn the_web_ui_is_served() {
         .unwrap()
         .to_string();
     assert!(csp.contains("frame-ancestors 'none'"));
+    // Scripts and frames only from this page and the player's documented origin.
+    assert!(
+        csp.contains("script-src 'self' https://www.youtube.com;"),
+        "{csp}"
+    );
+    assert!(csp.contains("frame-src https://www.youtube.com;"), "{csp}");
+    assert!(!csp.contains('*'), "{csp}");
+    assert!(!csp.contains("music.youtube.com"));
+    assert!(!csp.contains("unsafe-inline"));
+    // The embedded player needs the Referer: it must not be suppressed.
+    assert_eq!(
+        page.headers()["referrer-policy"],
+        "strict-origin-when-cross-origin"
+    );
     let html = page.text().await.unwrap();
     assert!(html.contains("<title>Mr. Manatee</title>"));
-    for asset in ["/app.js", "/style.css", "/manatee.svg"] {
+    for asset in [
+        "/app.js",
+        "/player.js",
+        "/providers/youtube.js",
+        "/style.css",
+        "/manatee.svg",
+    ] {
         let a = c.get(format!("{}{asset}", r.base)).send().await.unwrap();
         assert_eq!(a.status(), 200, "{asset}");
     }
@@ -356,6 +378,11 @@ async fn the_access_key_is_required_on_every_api_request() {
         ("PUT", "/api/settings"),
         ("POST", "/api/listening"),
         ("POST", "/api/ptt/start"),
+        ("POST", "/api/page/register"),
+        ("POST", "/api/page/claim"),
+        ("POST", "/api/player/report"),
+        ("GET", "/api/say/1.wav"),
+        ("GET", "/api/earcon/info.wav"),
     ] {
         let req = c
             .request(m.parse().unwrap(), format!("{}{p}", r.base))
@@ -607,5 +634,244 @@ async fn push_to_talk_needs_no_wake_phrase_and_releases_the_microphone() {
         !r.app.mic_live(),
         "the one-shot listener must end and release the microphone"
     );
+    r.server.stop().await;
+}
+
+async fn post(c: &reqwest::Client, base: &str, path: &str, body: Value) -> Value {
+    c.post(format!("{base}{path}"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_first_page_is_the_active_player_and_others_can_take_over() {
+    let r = rig().await;
+    let c = client();
+    let a = post(
+        &c,
+        &r.base,
+        "/api/page/register",
+        json!({"page":"page-a","visible":true}),
+    )
+    .await;
+    assert_eq!(a["active"], true);
+    let b = post(
+        &c,
+        &r.base,
+        "/api/page/register",
+        json!({"page":"page-b","visible":true}),
+    )
+    .await;
+    assert_eq!(b["active"], false);
+    let snap: Value = c
+        .get(format!("{}/api/snapshot", r.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snap["player"]["active"], "page-a");
+    assert_eq!(snap["player"]["pages"].as_array().unwrap().len(), 2);
+    let claim = post(&c, &r.base, "/api/page/claim", json!({"page":"page-b"})).await;
+    assert_eq!(claim["active"], true);
+    let snap: Value = c
+        .get(format!("{}/api/snapshot", r.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snap["player"]["active"], "page-b");
+    // A page that is not registered cannot claim.
+    let nope = c
+        .post(format!("{}/api/page/claim", r.base))
+        .json(&json!({"page":"ghost"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(nope.status(), 404);
+    r.server.stop().await;
+}
+
+#[tokio::test]
+async fn only_the_active_page_can_report_and_reports_reach_the_snapshot() {
+    let r = rig().await;
+    let c = client();
+    post(&c, &r.base, "/api/page/register", json!({"page":"a"})).await;
+    post(&c, &r.base, "/api/page/register", json!({"page":"b"})).await;
+    let report = json!({"kind":"state","state":"playing","index":0,"title":"Fixture title","volume":55,"muted":false});
+    let from_b = post(
+        &c,
+        &r.base,
+        "/api/player/report",
+        json!({"page":"b","report":report}),
+    )
+    .await;
+    assert_eq!(from_b["accepted"], false);
+    let from_a = post(
+        &c,
+        &r.base,
+        "/api/player/report",
+        json!({"page":"a","report":report}),
+    )
+    .await;
+    assert_eq!(from_a["accepted"], true);
+    let snap: Value = c
+        .get(format!("{}/api/snapshot", r.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snap["player"]["state"], "playing");
+    assert_eq!(snap["player"]["title"], "Fixture title");
+    assert_eq!(snap["player"]["volume"], 55);
+    let bad = c
+        .post(format!("{}/api/player/report", r.base))
+        .json(&json!({"page":"a","report":{"kind":"nonsense"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
+    let no_id = c
+        .post(format!("{}/api/page/register", r.base))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(no_id.status(), 400);
+    r.server.stop().await;
+}
+
+#[tokio::test]
+async fn page_commands_travel_in_the_event_log_addressed_to_the_active_page() {
+    let r = rig().await;
+    let c = client();
+    post(&c, &r.base, "/api/page/register", json!({"page":"a"})).await;
+    r.app.hub().play(
+        "youtube",
+        vec![mrmanatee_core::Track {
+            id: "FIX".into(),
+            title: "Fixture".into(),
+        }],
+    );
+    let ev: Value = c
+        .get(format!("{}/api/events?after=0", r.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let cmds: Vec<&Value> = ev["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["type"] == "page_command")
+        .collect();
+    assert_eq!(cmds.len(), 1);
+    assert_eq!(cmds[0]["target"], "a");
+    assert_eq!(cmds[0]["cmd"]["cmd"], "load");
+    assert_eq!(cmds[0]["cmd"]["tracks"][0]["id"], "FIX");
+    r.server.stop().await;
+}
+
+#[tokio::test]
+async fn earcons_are_served_as_distinct_wav_files_and_unknown_replies_are_404() {
+    let r = rig().await;
+    let c = client();
+    let mut bodies = Vec::new();
+    for tone in ["info", "error", "attention"] {
+        let resp = c
+            .get(format!("{}/api/earcon/{tone}.wav", r.base))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+        assert_eq!(resp.headers()["content-type"], "audio/wav");
+        let b = resp.bytes().await.unwrap();
+        assert_eq!(&b[..4], b"RIFF");
+        bodies.push(b);
+    }
+    assert!(bodies[0] != bodies[1] && bodies[1] != bodies[2]);
+    assert_eq!(
+        c.get(format!("{}/api/earcon/other.wav", r.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        c.get(format!("{}/api/say/99.wav", r.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    r.server.stop().await;
+}
+
+#[tokio::test]
+async fn the_new_player_routes_need_the_access_key_and_refuse_cross_site_use() {
+    let r = rig_with(
+        ServerConfig {
+            port: 0,
+            access_key: Some("open-sesame".into()),
+            ..ServerConfig::default()
+        },
+        None,
+        "",
+    )
+    .await;
+    let c = client();
+    for p in [
+        "/api/page/register",
+        "/api/page/heartbeat",
+        "/api/page/claim",
+        "/api/player/report",
+    ] {
+        let resp = c
+            .post(format!("{}{p}", r.base))
+            .json(&json!({"page":"a"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 401, "{p}");
+    }
+    assert_eq!(
+        c.get(format!("{}/api/earcon/info.wav", r.base))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    let cross = c
+        .post(format!("{}/api/page/register", r.base))
+        .bearer_auth("open-sesame")
+        .header("origin", "http://evil.example")
+        .json(&json!({"page":"a"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cross.status(), 403);
+    let ok = c
+        .post(format!("{}/api/page/register", r.base))
+        .bearer_auth("open-sesame")
+        .json(&json!({"page":"a"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ok.status(), 200);
     r.server.stop().await;
 }

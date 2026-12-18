@@ -6,3 +6,6 @@
 /ios/build
 /ios/MrManatee.xcodeproj
 /.ci-cache
+__pycache__/
+core
+core.*

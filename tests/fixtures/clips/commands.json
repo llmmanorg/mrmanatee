@@ -1,0 +1,53 @@
+{
+ "voice": "llmman /v1/audio/speech, model hf.co/ggml-org/Soprano-1.1-80M-GGUF:latest",
+ "clips": [
+  {
+   "file": "cmd-pause.wav",
+   "text": "Mr. Manatee, pause the music."
+  },
+  {
+   "file": "cmd-resume.wav",
+   "text": "Mr. Manatee, resume."
+  },
+  {
+   "file": "cmd-next.wav",
+   "text": "Mr. Manatee, skip to the next song."
+  },
+  {
+   "file": "cmd-previous.wav",
+   "text": "Mr. Manatee, go back to the previous song."
+  },
+  {
+   "file": "cmd-volume-up.wav",
+   "text": "Mr. Manatee, turn the volume up."
+  },
+  {
+   "file": "cmd-volume-down.wav",
+   "text": "Mr. Manatee, turn the volume down."
+  },
+  {
+   "file": "cmd-set-volume.wav",
+   "text": "Mr. Manatee, set the volume to thirty."
+  },
+  {
+   "file": "cmd-mute.wav",
+   "text": "Mr. Manatee, mute."
+  },
+  {
+   "file": "cmd-unmute.wav",
+   "text": "Mr. Manatee, unmute."
+  },
+  {
+   "file": "cmd-whats-playing.wav",
+   "text": "Mr. Manatee, what is playing?"
+  },
+  {
+   "file": "cmd-stop.wav",
+   "text": "Mr. Manatee, stop."
+  },
+  {
+   "file": "cmd-play-fixture.wav",
+   "text": "Mr. Manatee, play some open movie music."
+  }
+ ]
+}

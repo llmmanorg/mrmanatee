@@ -6,6 +6,7 @@ pub mod feed;
 pub mod gate;
 pub mod resample;
 pub mod wav;
+pub mod window;
 
 #[cfg(feature = "device")]
 pub mod device;

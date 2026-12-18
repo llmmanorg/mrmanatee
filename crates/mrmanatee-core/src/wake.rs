@@ -19,6 +19,18 @@ pub struct WakeMatch {
     pub rest: String,
 }
 
+/// The phrase found somewhere in a transcript (for audio that holds more than
+/// one utterance, such as a listening window while music plays).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WakeHit {
+    pub matched: String,
+    /// The words after the last occurrence of the phrase.
+    pub rest: String,
+    /// The phrase opens the transcript (leading fillers aside), so someone is
+    /// addressing the assistant, as opposed to a phrase found inside other speech.
+    pub at_start: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct WakeMatcher {
     phrase: String,
@@ -78,8 +90,11 @@ impl WakeMatcher {
         self.squashed.chars().count() / 5
     }
 
-    fn close_enough(&self, candidate: &str) -> Option<usize> {
+    fn close_enough(&self, candidate: &str, strict: bool) -> Option<usize> {
         let dist = strsim::levenshtein(&self.squashed, candidate);
+        if strict {
+            return (dist <= self.squashed.chars().count() / 7).then_some(dist);
+        }
         if dist <= self.max_edits() {
             return Some(dist);
         }
@@ -116,7 +131,7 @@ impl WakeMatcher {
                 .iter()
                 .map(|(_, n)| n.as_str())
                 .collect();
-            if let Some(dist) = self.close_enough(&joined) {
+            if let Some(dist) = self.close_enough(&joined, false) {
                 let spread = k.abs_diff(self.words);
                 let better = match best {
                     None => true,
@@ -140,6 +155,91 @@ impl WakeMatcher {
             .trim()
             .to_string();
         Some(WakeMatch { matched, rest })
+    }
+}
+
+/// Words that end in a full stop without ending a sentence.
+const ABBREVIATIONS: &[&str] = &[
+    "mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs", "ft", "feat", "prof", "no",
+];
+
+/// The first sentence of `rest`, for a command followed by other speech or
+/// singing in the same window. Without a sentence end the text is unchanged.
+pub fn first_sentence(rest: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for w in rest.split_whitespace() {
+        out.push(w);
+        let bare = w.trim_end_matches(['"', '\'', ')']);
+        let ends = bare.ends_with(['.', '?', '!']);
+        let stem = normalise_word(bare);
+        if ends && !(bare.ends_with('.') && ABBREVIATIONS.contains(&stem.as_str())) {
+            break;
+        }
+    }
+    out.join(" ")
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != '"' && c != '\'')
+        .trim()
+        .to_string()
+}
+
+impl WakeMatcher {
+    /// Finds the last occurrence of the phrase anywhere in `transcript`. A
+    /// match at the start of the transcript is as tolerant as [`find`](Self::find);
+    /// a match inside other speech must be exact up to one sound-alike slip in
+    /// seven letters, because it is the one that singing or conversation can
+    /// produce by chance.
+    pub fn find_anywhere(&self, transcript: &str) -> Option<WakeHit> {
+        let words: Vec<(&str, String)> = transcript
+            .split_whitespace()
+            .map(|w| (w, normalise_word(w)))
+            .filter(|(_, n)| !n.is_empty())
+            .collect();
+        let mut first = 0;
+        while first < words.len() && FILLERS.contains(&words[first].1.as_str()) {
+            first += 1;
+        }
+        let lo = self.words.saturating_sub(1).max(1);
+        let hi = self.words + 1;
+        for start in (0..words.len()).rev() {
+            let at_start = start <= first;
+            let mut best: Option<(usize, usize, usize)> = None;
+            for k in lo..=hi {
+                if start + k > words.len() {
+                    break;
+                }
+                let joined: String = words[start..start + k]
+                    .iter()
+                    .map(|(_, n)| n.as_str())
+                    .collect();
+                if let Some(dist) = self.close_enough(&joined, !at_start) {
+                    let spread = k.abs_diff(self.words);
+                    if best.is_none_or(|(bd, bs, _)| (dist, spread) < (bd, bs)) {
+                        best = Some((dist, spread, k));
+                    }
+                }
+            }
+            if let Some((_, _, k)) = best {
+                let matched = words[start..start + k]
+                    .iter()
+                    .map(|(w, _)| *w)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let rest = words[start + k..]
+                    .iter()
+                    .map(|(w, _)| *w)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .trim_matches(|c: char| !c.is_alphanumeric() && c != '"' && c != '\'')
+                    .trim()
+                    .to_string();
+                return Some(WakeHit {
+                    matched,
+                    rest,
+                    at_start,
+                });
+            }
+        }
+        None
     }
 }
 
@@ -239,5 +339,62 @@ mod tests {
         assert!(WakeMatcher::new("").is_err());
         assert!(WakeMatcher::new("Hi").is_err());
         assert!(WakeMatcher::new("one two three four five six").is_err());
+    }
+
+    fn any(phrase: &str, text: &str) -> Option<(String, bool)> {
+        WakeMatcher::new(phrase)
+            .unwrap()
+            .find_anywhere(text)
+            .map(|h| (h.rest, h.at_start))
+    }
+
+    #[test]
+    fn the_phrase_is_found_inside_other_speech_and_the_last_one_counts() {
+        assert_eq!(
+            any(
+                "Mr. Manatee",
+                "And then she told me it would rain. Mister Manatee, pause. We are going to take a break."
+            ),
+            Some(("pause. We are going to take a break".into(), false))
+        );
+        assert_eq!(
+            any(
+                "Mr. Manatee",
+                "Mister Manatee, play Nirvana. Mr Manatee, pause."
+            ),
+            Some(("pause".into(), false))
+        );
+        assert_eq!(
+            any("Mr. Manatee", "Mr. Manatee, play Nirvana."),
+            Some(("play Nirvana".into(), true))
+        );
+        assert_eq!(any("Mr. Manatee", "la la la oh baby"), None);
+    }
+
+    #[test]
+    fn a_match_inside_other_speech_is_stricter_than_at_the_start() {
+        assert!(any("Mr. Manatee", "Mr. Manity, pause").is_some());
+        assert_eq!(any("Mr. Manatee", "so she said Mister Manity pause"), None);
+        assert!(any("Mr. Manatee", "so she said Mister Manate pause").is_some());
+        assert_eq!(any("Alexa", "I met Alex yesterday"), None);
+        assert!(any("Alexa", "I met Alexa yesterday").is_some());
+    }
+
+    #[test]
+    fn first_sentence_cuts_trailing_speech_but_not_abbreviations() {
+        assert_eq!(
+            first_sentence("play Nirvana. We are going to take a break"),
+            "play Nirvana"
+        );
+        assert_eq!(first_sentence("pause"), "pause");
+        assert_eq!(first_sentence("play Dr. Dre. And then"), "play Dr. Dre");
+        assert_eq!(
+            first_sentence("what is playing? Because"),
+            "what is playing"
+        );
+        assert_eq!(
+            first_sentence("set the volume to 40 percent, and then she left"),
+            "set the volume to 40 percent, and then she left"
+        );
     }
 }

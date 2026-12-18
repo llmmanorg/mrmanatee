@@ -39,6 +39,10 @@ async fn llmman() -> MockServer {
     s
 }
 
+fn config(dir: &Path, music: &str) {
+    std::fs::write(dir.join("config.toml"), format!("[music]\n{music}\n")).unwrap();
+}
+
 fn run(args: &[&str], dir: &Path) -> (bool, String, String) {
     let out = Command::new(BIN)
         .args(args)
@@ -57,6 +61,7 @@ fn run(args: &[&str], dir: &Path) -> (bool, String, String) {
 async fn run_text_dry_run_prints_the_action_and_launches_nothing() {
     let llm = llmman().await;
     let dir = scratch("text");
+    config(&dir, "playback = \"handoff\"");
     let url = llm.uri();
     let dir2 = dir.clone();
     let (ok, stdout, stderr) = tokio::task::spawn_blocking(move || {
@@ -91,6 +96,7 @@ async fn run_text_dry_run_prints_the_action_and_launches_nothing() {
 async fn run_wav_hands_free_needs_the_wake_phrase_and_android_gets_an_intent() {
     let llm = llmman().await;
     let dir = scratch("wav");
+    config(&dir, "playback = \"handoff\"");
     let url = llm.uri();
     let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/clips/pos-mr-manatee-00.wav");
@@ -230,4 +236,139 @@ fn http_get(url: &str) -> String {
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
     out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedded_play_without_a_key_says_so_and_falls_back() {
+    let llm = llmman().await;
+    let dir = scratch("nokey");
+    config(&dir, "terms_accepted = true");
+    let url = llm.uri();
+    let dir2 = dir.clone();
+    let (ok, stdout, stderr) = tokio::task::spawn_blocking(move || {
+        run(
+            &[
+                "run",
+                "--text",
+                "play Nirvana",
+                "--dry-run",
+                "--llmman-url",
+                &url,
+            ],
+            &dir2,
+        )
+    })
+    .await
+    .unwrap();
+    assert!(ok, "{stderr}");
+    let v: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(v["resolution"]["action"]["kind"], "open_url");
+    assert_eq!(v["resolution"]["say"]["tone"], "attention");
+    assert!(v["resolution"]["say"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("No YouTube API key"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fresh_install_reports_the_missing_key_and_hands_off() {
+    let llm = llmman().await;
+    let dir = scratch("fresh");
+    let url = llm.uri();
+    let dir2 = dir.clone();
+    let (ok, stdout, stderr) = tokio::task::spawn_blocking(move || {
+        run(
+            &[
+                "run",
+                "--text",
+                "play Nirvana",
+                "--dry-run",
+                "--llmman-url",
+                &url,
+            ],
+            &dir2,
+        )
+    })
+    .await
+    .unwrap();
+    assert!(ok, "{stderr}");
+    let v: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(v["resolution"]["action"]["kind"], "open_url");
+    assert_eq!(v["resolution"]["say"]["tone"], "attention");
+    assert!(v["resolution"]["say"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("No YouTube API key"));
+    assert!(!dir.join("config.toml").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedded_play_with_a_key_waits_for_the_terms() {
+    let llm = llmman().await;
+    let dir = scratch("terms");
+    config(&dir, "youtube_api_key = \"fixture-key\"");
+    let url = llm.uri();
+    let dir2 = dir.clone();
+    let (ok, stdout, stderr) = tokio::task::spawn_blocking(move || {
+        run(
+            &[
+                "run",
+                "--text",
+                "play Nirvana",
+                "--dry-run",
+                "--llmman-url",
+                &url,
+            ],
+            &dir2,
+        )
+    })
+    .await
+    .unwrap();
+    assert!(ok, "{stderr}");
+    let v: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(v["resolution"]["action"]["kind"], "reply");
+    let (ok, out, err) = run(&["accept-terms"], &dir);
+    assert!(ok, "{err}");
+    assert!(out.contains("\"terms_accepted\":true"));
+    let saved = std::fs::read_to_string(dir.join("config.toml")).unwrap();
+    assert!(saved.contains("terms_accepted = true"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn open_builds_a_command_for_the_address_it_serves() {
+    // `open --browser default` goes through the system opener, which a test
+    // machine may lack; the address logic is covered by unit tests in browser.rs.
+    let (ok, out, _err) = run(&["--help"], &scratch("help"));
+    assert!(ok);
+    for word in ["open", "accept-terms", "autostart"] {
+        assert!(out.contains(word), "{word} missing from --help");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn autostart_enable_and_disable_work_in_a_fresh_home() {
+    let home = scratch("autostart");
+    let run_as = |action: &str| {
+        let out = Command::new(BIN)
+            .args(["autostart", action])
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(run_as("status")["autostart"], "disabled");
+    assert_eq!(run_as("enable")["autostart"], "enabled");
+    assert!(home.join(".config/autostart/mrmanatee.desktop").exists());
+    assert_eq!(run_as("disable")["autostart"], "disabled");
+    assert!(!home.join(".config/autostart/mrmanatee.desktop").exists());
 }

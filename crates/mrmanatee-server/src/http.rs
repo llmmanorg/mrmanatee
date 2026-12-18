@@ -23,9 +23,17 @@ use crate::app::App;
 use crate::security::{self, Refusal};
 use crate::ui;
 
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
-    img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; \
+/// The page may load scripts from, and frame, only YouTube's documented
+/// embedded player origins: the IFrame API script is served from
+/// www.youtube.com and the player frame is https://www.youtube.com/embed/.
+const CSP: &str = "default-src 'none'; script-src 'self' https://www.youtube.com; \
+    style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; \
+    frame-src https://www.youtube.com; frame-ancestors 'none'; base-uri 'self'; \
     form-action 'self'";
+
+/// Not `no-referrer`: the embedded player identifies the embedding page by
+/// the Referer header and refuses to play without one (error 153).
+const REFERRER_POLICY: &str = "strict-origin-when-cross-origin";
 
 #[derive(Clone)]
 struct Shared {
@@ -104,7 +112,7 @@ async fn guard(State(sh): State<Shared>, req: Request, next: Next) -> Response {
     );
     hd.insert(
         header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
+        HeaderValue::from_static(REFERRER_POLICY),
     );
     hd.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     if is_api {
@@ -209,6 +217,115 @@ async fn check(State(sh): State<Shared>) -> Response {
     }
 }
 
+fn page_id(v: &Value) -> Result<String, Response> {
+    match v["page"].as_str().map(str::trim) {
+        Some(p) if !p.is_empty() && p.len() <= 64 => Ok(p.to_string()),
+        _ => Err(error_body(StatusCode::BAD_REQUEST, "a page id is needed")),
+    }
+}
+
+async fn page_register(State(sh): State<Shared>, body: Bytes) -> Response {
+    let v = match body_json(&body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let page = match page_id(&v) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let active = sh
+        .app
+        .register_page(&page, v["visible"].as_bool().unwrap_or(true));
+    sh.app
+        .hub()
+        .set_user_activated(&page, v["activated"].as_bool().unwrap_or(false));
+    Json(json!({"active": active, "player": sh.app.hub().snapshot()})).into_response()
+}
+
+async fn page_heartbeat(State(sh): State<Shared>, body: Bytes) -> Response {
+    let v = match body_json(&body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let page = match page_id(&v) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let known = sh
+        .app
+        .hub()
+        .heartbeat(&page, v["visible"].as_bool().unwrap_or(true));
+    sh.app
+        .hub()
+        .set_user_activated(&page, v["activated"].as_bool().unwrap_or(false));
+    Json(json!({"known": known})).into_response()
+}
+
+async fn page_unregister(State(sh): State<Shared>, body: Bytes) -> Response {
+    let v = match body_json(&body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    if let Ok(page) = page_id(&v) {
+        sh.app.hub().unregister(&page);
+    }
+    Json(json!({})).into_response()
+}
+
+async fn page_claim(State(sh): State<Shared>, body: Bytes) -> Response {
+    let v = match body_json(&body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let page = match page_id(&v) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    if sh.app.hub().claim(&page) {
+        Json(json!({"active": true})).into_response()
+    } else {
+        error_body(StatusCode::NOT_FOUND, "this page is not registered")
+    }
+}
+
+async fn player_report(State(sh): State<Shared>, body: Bytes) -> Response {
+    let v = match body_json(&body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let page = match page_id(&v) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let report: mrmanatee_player::Report = match serde_json::from_value(v["report"].clone()) {
+        Ok(r) => r,
+        Err(e) => return error_body(StatusCode::BAD_REQUEST, &format!("bad report: {e}")),
+    };
+    let accepted = sh.app.page_report(&page, report);
+    Json(json!({"accepted": accepted})).into_response()
+}
+
+async fn say_audio(
+    State(sh): State<Shared>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Response {
+    let id = name.trim_end_matches(".wav").parse::<u64>().ok();
+    match id.and_then(|i| sh.app.say_audio(i)) {
+        Some(wav) => ([(header::CONTENT_TYPE, "audio/wav")], wav).into_response(),
+        None => error_body(StatusCode::NOT_FOUND, "no such reply"),
+    }
+}
+
+async fn earcon(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let tone = name.trim_end_matches(".wav");
+    if !["info", "error", "attention"].contains(&tone) {
+        return error_body(StatusCode::NOT_FOUND, "no such earcon");
+    }
+    let pcm = mrmanatee_audio::earcon::for_tone(tone);
+    let wav = mrmanatee_audio::wav::encode(&pcm, mrmanatee_audio::earcon::EARCON_RATE);
+    ([(header::CONTENT_TYPE, "audio/wav")], wav).into_response()
+}
+
 async fn dismiss(State(sh): State<Shared>) -> Response {
     sh.app.dismiss_error();
     Json(json!({})).into_response()
@@ -244,6 +361,13 @@ pub fn router(app: Arc<App>, server: ServerConfig) -> Router {
         .route("/api/llmman/check", post(check))
         .route("/api/dismiss", post(dismiss))
         .route("/api/events", get(events))
+        .route("/api/page/register", post(page_register))
+        .route("/api/page/heartbeat", post(page_heartbeat))
+        .route("/api/page/unregister", post(page_unregister))
+        .route("/api/page/claim", post(page_claim))
+        .route("/api/player/report", post(player_report))
+        .route("/api/say/{name}", get(say_audio))
+        .route("/api/earcon/{name}", get(earcon))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(sh.clone(), guard))
         .with_state(sh)

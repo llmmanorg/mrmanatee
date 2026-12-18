@@ -8,7 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config cmake clang libasound2-dev \
         xvfb xauth x11-utils xdotool ffmpeg fonts-dejavu-core fonts-noto-color-emoji \
-        chromium dbus-x11 imagemagick curl ca-certificates \
+        chromium firefox-esr dbus-x11 imagemagick curl ca-certificates \
         python3 python3-websocket \
     && rm -rf /var/lib/apt/lists/*
 RUN rustup component add rustfmt clippy
