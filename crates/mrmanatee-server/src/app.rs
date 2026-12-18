@@ -239,7 +239,7 @@ fn make_sink(
                     }
                 }
                 let id = says.lock().unwrap().store(audio);
-                json!({"type": "say", "id": id, "text": say.text, "tone": tone, "audio": has_audio})
+                json!({"type": "say", "audio_id": id, "text": say.text, "tone": tone, "audio": has_audio})
             }
         };
         log.push(payload);
@@ -339,7 +339,10 @@ impl App {
             loop {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 match weak.upgrade() {
-                    Some(h) => h.prune(mrmanatee_player::hub::PAGE_TIMEOUT),
+                    Some(h) => {
+                        h.prune(mrmanatee_player::hub::PAGE_TIMEOUT);
+                        h.expire_queue(mrmanatee_player::hub::QUEUE_TTL);
+                    }
                     None => break,
                 }
             }

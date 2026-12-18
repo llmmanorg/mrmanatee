@@ -12,6 +12,8 @@ use crate::queue::Queue;
 
 /// Pages that have not been heard from for this long are dropped.
 pub const PAGE_TIMEOUT: Duration = Duration::from_secs(25);
+/// How long a search result may be kept (the API terms allow 30 days).
+pub const QUEUE_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum HubEvent {
@@ -83,6 +85,7 @@ struct Inner {
     order: Vec<String>,
     active: Option<String>,
     queue: Option<Queue>,
+    queued_at: Option<Instant>,
     provider: String,
     want_playing: bool,
     state: PlayerState,
@@ -120,6 +123,7 @@ impl Hub {
                 order: Vec::new(),
                 active: None,
                 queue: None,
+                queued_at: None,
                 provider: String::new(),
                 want_playing: false,
                 state: PlayerState::Idle,
@@ -277,6 +281,31 @@ impl Hub {
         }
     }
 
+    /// Forgets a queue older than `max_age`, finished or not, and stops it.
+    pub fn expire_queue(&self, max_age: Duration) {
+        let mut ev = Vec::new();
+        {
+            let mut i = self.inner.lock().unwrap();
+            if !i.queued_at.is_some_and(|t| t.elapsed() > max_age) {
+                return;
+            }
+            i.queue = None;
+            i.queued_at = None;
+            i.want_playing = false;
+            i.title = None;
+            i.state = PlayerState::Idle;
+            i.retried.clear();
+            if let Some(target) = i.active.clone() {
+                ev.push(HubEvent::Command {
+                    target,
+                    cmd: PageCommand::Stop,
+                });
+            }
+        }
+        ev.push(HubEvent::Changed);
+        self.fire(ev);
+    }
+
     /// The user asked, on this page, to take over playback.
     pub fn claim(&self, page: &str) -> bool {
         let mut ev = vec![HubEvent::Changed];
@@ -334,6 +363,7 @@ impl Hub {
             let mut i = self.inner.lock().unwrap();
             i.provider = provider.to_string();
             i.queue = Some(Queue::new(tracks));
+            i.queued_at = Some(Instant::now());
             i.want_playing = true;
             i.blocked = false;
             i.title = i
@@ -771,6 +801,22 @@ mod tests {
         h.unregister("b");
         assert_eq!(h.snapshot().active, None);
         assert_eq!(h.snapshot().state, PlayerState::Idle);
+    }
+
+    #[test]
+    fn an_old_queue_is_forgotten() {
+        let (h, log) = hub();
+        h.register("a", true);
+        h.play("youtube", tracks(2));
+        log.lock().unwrap().clear();
+        h.expire_queue(Duration::from_secs(60));
+        assert!(log.lock().unwrap().is_empty());
+        std::thread::sleep(Duration::from_millis(30));
+        h.expire_queue(Duration::from_millis(5));
+        assert_eq!(commands(&log)[0].1, PageCommand::Stop);
+        let snap = h.snapshot();
+        assert_eq!(snap.state, PlayerState::Idle);
+        assert_eq!(snap.queue_len, 0);
     }
 
     #[test]

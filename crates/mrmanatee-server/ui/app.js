@@ -197,6 +197,7 @@
     $("terms-gate").hidden = snap.config.music.terms_accepted || snap.config.music.playback !== "embedded";
     if (MM.controller && MM.controller.snap) {
       MM.controller.snap = Object.assign(MM.controller.snap, snap);
+      if (MM.syncPlayback) MM.syncPlayback().catch((e) => console.error(e));
     }
     const src = $("source");
     src.hidden = snap.mic_source === "device";

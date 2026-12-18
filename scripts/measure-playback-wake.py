@@ -236,6 +236,9 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
 
 
+FAILED = []
+
+
 def run_cli(a, wav_path, phrase, url):
     cmd = [a.cli, "--llmman-url", url, "--speech-model", a.speech_model, "--chat-model", a.chat_model,
            "--wake-phrase", phrase, "run", "--wav", wav_path, "--while-playing", "--trace", "--dry-run", *a.cli_extra]
@@ -247,7 +250,22 @@ def run_cli(a, wav_path, phrase, url):
             lines.append(json.loads(line))
         except Exception:
             pass
+    if p.returncode != 0 or not any("stats" in j for j in lines):
+        FAILED.append({"wav": os.path.basename(wav_path), "phrase": phrase, "status": p.returncode,
+                       "stderr": p.stderr[-500:]})
+        print("FAILED TRIAL", json.dumps(FAILED[-1]), file=sys.stderr, flush=True)
+        return None
     return lines
+
+
+GENERIC = {"play", "some", "songs", "album", "music", "playlist"}
+
+
+def expected_words(command):
+    """The words naming what was asked for: the part before "by", so a matching artist alone is not a hit."""
+    head = command.split(" by ")[0]
+    words = lambda t: [w for w in (w.strip(".,").lower() for w in t.split()) if len(w) >= 4 and w not in GENERIC]
+    return words(head) or words(command)
 
 
 def judge(lines, kind, expect):
@@ -324,7 +342,7 @@ def main():
     clips = []  # (file, phrase slug it holds or None, kind, expect)
     for slug in PHRASES:
         for c in [c for c in man if c.get("phrase_slug") == slug][: a.limit]:
-            words = [w.strip(".,").lower() for w in c["command"].split() if len(w.strip(".,")) >= 4 and w.lower() != "play"]
+            words = expected_words(c["command"])
             clips.append((c["file"], slug, "play", words))
     for f, t in list(CONTROL.items())[: a.controls]:
         clips.append((f, "mr-manatee", "control", t))
@@ -356,6 +374,8 @@ def main():
             wins = aud = 0
             for slug2, phrase in PHRASES.items():
                 lines = run_cli(a, path, phrase, url)
+                if lines is None:
+                    continue
                 acted, right, w, s, texts, kinds = judge(lines, kind if slug2 == slug else "negative", expect)
                 wins, aud = w, s
                 pp = per_phrase[phrase]
@@ -385,6 +405,8 @@ def main():
             path, _ = trial(bed_name, level, None, r)
             for phrase in PHRASES.values():
                 lines = run_cli(a, path, phrase, url)
+                if lines is None:
+                    continue
                 acted, _, w, s, texts, kinds = judge(lines, "negative", None)
                 row["false_wakes"][phrase] += acted
                 row["wake_only"][phrase] += kinds.count("wake_only") > 0 and "command" not in kinds
@@ -411,7 +433,9 @@ def main():
             print(json.dumps(row), flush=True)
     json.dump({"note": "synthetic playback mixed into synthetic speech clips; one synthetic voice; counts say nothing about real rooms",
                "seed": a.seed, "seconds": round(time.time() - started), "transcription_cache": {"hits": Proxy.hits, "misses": Proxy.misses},
-               "results": results, "bed_only": only}, open(os.path.join(a.out, a.name), "w"), indent=1)
+               "failed_trials": FAILED, "results": results, "bed_only": only}, open(os.path.join(a.out, a.name), "w"), indent=1)
+    if FAILED:
+        sys.exit(f"{len(FAILED)} trials failed and were not scored")
 
 
 main()

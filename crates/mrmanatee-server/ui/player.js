@@ -16,6 +16,12 @@
     provider: null,
     providerName: "youtube",
     pending: null, // a load waiting until the player is on screen
+    resumeLater: false, // a resume waiting until the player is on screen
+    epoch: 0, // changes when this page stops being the player
+    loadGen: 0, // changes when a newer load or a stop supersedes a load
+    mounting: null,
+    embedded: false,
+    wired: false,
     inView: true,
     blocked: false,
     ducks: new Map(),
@@ -73,8 +79,18 @@
     if (C.active) post("/api/player/report", { report: { kind: "blocked", reason } }).catch(() => {});
   }
 
-  async function ensureProvider() {
-    if (C.provider) return C.provider;
+  function ensureProvider() {
+    if (C.provider) return Promise.resolve(C.provider);
+    if (!C.mounting) {
+      const epoch = C.epoch;
+      C.mounting = mountProvider(epoch).finally(() => {
+        C.mounting = null;
+      });
+    }
+    return C.mounting;
+  }
+
+  async function mountProvider(epoch) {
     const make = MM.providers[C.providerName];
     const p = make();
     p.ctx = null;
@@ -100,12 +116,18 @@
         ),
     };
     await p.mount($("player-box"), ctx);
+    if (epoch !== C.epoch) {
+      p.stop();
+      $("player-box").textContent = "";
+      return null;
+    }
     C.provider = p;
     return p;
   }
 
-  async function applyLoad(cmd) {
+  async function applyLoad(cmd, gen) {
     const p = await ensureProvider();
+    if (!p || gen !== C.loadGen) return;
     C.volume = cmd.volume;
     await p.playQueue(cmd.tracks, cmd.index, {
       autoplay: cmd.autoplay,
@@ -119,6 +141,8 @@
   // The provider's policy: start automatic playback only when the player is
   // on screen (this page visible, more than half of the player in view).
   async function load(cmd) {
+    const gen = ++C.loadGen;
+    C.resumeLater = false;
     if (cmd.autoplay && !onScreen()) {
       C.pending = cmd;
       reportBlocked(
@@ -128,14 +152,18 @@
       return;
     }
     C.pending = null;
-    await applyLoad(cmd);
+    await applyLoad(cmd, gen);
   }
 
   function resumePending() {
-    if (C.pending && onScreen()) {
+    if (!onScreen()) return;
+    if (C.pending) {
       const cmd = C.pending;
       C.pending = null;
-      applyLoad(cmd);
+      applyLoad(cmd, C.loadGen).catch((e) => console.error(e));
+    } else if (C.resumeLater) {
+      C.resumeLater = false;
+      C.provider && C.provider.resume();
     }
   }
 
@@ -153,9 +181,23 @@
       case "load":
         load(cmd).catch((e) => console.error(e));
         return;
-      case "pause": p && p.pause(); break;
-      case "resume": p && p.resume(); break;
-      case "stop": p && p.stop(); break;
+      case "pause":
+        C.resumeLater = false;
+        p && p.pause();
+        break;
+      case "resume":
+        if (!onScreen()) {
+          C.resumeLater = true;
+          return;
+        }
+        p && p.resume();
+        break;
+      case "stop":
+        C.pending = null;
+        C.resumeLater = false;
+        C.loadGen++;
+        p && p.stop();
+        break;
       case "set_volume":
         C.volume = cmd.level;
         if (p) p.setVolume(C.ducks.size > 0 ? Math.min(C.volume, ...C.ducks.values()) : C.volume);
@@ -164,16 +206,26 @@
       case "unmute": p && p.unmute(); break;
       case "duck": setDuck("wake", cmd.on, cmd.percent); break;
       case "deactivate":
-        deactivate();
+        setActive(false);
         return;
       default: return;
     }
     setTimeout(() => reportState(), 250);
   }
 
-  function deactivate() {
+  // Every change of who plays goes through here, so a page that stops being
+  // the player also stops its own sound and drops what was still on its way.
+  function setActive(on) {
+    if (on) {
+      C.active = true;
+      renderActive();
+      return;
+    }
     C.active = false;
+    C.epoch++;
+    C.loadGen++;
     C.pending = null;
+    C.resumeLater = false;
     if (C.provider) {
       C.provider.stop();
       C.provider = null;
@@ -196,7 +248,7 @@
 
   async function playSay(e) {
     const duckPercent = C.snap ? C.snap.config.music.duck_percent : 20;
-    const path = e.audio ? "/api/say/" + e.id + ".wav" : "/api/earcon/" + e.tone + ".wav";
+    const path = e.audio ? "/api/say/" + e.audio_id + ".wav" : "/api/earcon/" + e.tone + ".wav";
     let url;
     try {
       url = await fetchAudio(path);
@@ -237,8 +289,7 @@
       execute(e.cmd);
     } else if (e.type === "player") {
       C.snap && (C.snap.player = e.player);
-      C.active = e.player.active === pageId;
-      renderActive();
+      setActive(e.player.active === pageId);
       renderNow();
     } else if (e.type === "say") {
       $("say-line").textContent = e.text;
@@ -272,26 +323,32 @@
 
   async function register() {
     const r = await post("/api/page/register", { visible: onScreen() });
-    C.active = r.active;
     C.snap.player = r.player;
-    renderActive();
+    setActive(r.active);
     renderNow();
   }
 
-  MM.initPlayer = async function (api, snap) {
-    C.api = api;
-    C.snap = snap;
-    const embedded = snap.config.music.playback === "embedded";
-    $("player-card").hidden = !embedded;
-    if (!embedded) return;
+  function unregister() {
+    return fetch("/api/page/unregister", {
+      method: "POST",
+      keepalive: true,
+      headers: Object.assign({ "Content-Type": "application/json" }, MM.authHeader ? MM.authHeader() : {}),
+      body: JSON.stringify({ page: pageId }),
+    }).catch(() => {});
+  }
+
+  // The listeners are added once; each checks C.embedded, so the playback
+  // mode can change while the page is open.
+  function wire() {
     new IntersectionObserver(
       (entries) => {
         C.inView = entries[0].intersectionRatio > 0.5;
-        resumePending();
+        if (C.embedded) resumePending();
       },
       { threshold: [0, 0.5, 0.51, 1] }
     ).observe($("player-box"));
     document.addEventListener("visibilitychange", () => {
+      if (!C.embedded) return;
       resumePending();
       post("/api/page/heartbeat", { visible: onScreen() }).catch(() => {});
     });
@@ -305,13 +362,25 @@
       await post("/api/page/claim").catch(() => {});
     });
     window.addEventListener("pagehide", () => {
-      fetch("/api/page/unregister", {
-        method: "POST",
-        keepalive: true,
-        headers: Object.assign({ "Content-Type": "application/json" }, MM.authHeader ? MM.authHeader() : {}),
-        body: JSON.stringify({ page: pageId }),
-      }).catch(() => {});
+      if (C.embedded) unregister();
     });
+  }
+
+  async function setEmbedded(on) {
+    $("player-card").hidden = !on;
+    if (on === C.embedded) return;
+    C.embedded = on;
+    if (!on) {
+      clearInterval(C.heartbeat);
+      C.heartbeat = null;
+      setActive(false);
+      await unregister();
+      return;
+    }
+    if (!C.wired) {
+      C.wired = true;
+      wire();
+    }
     await register();
     C.heartbeat = setInterval(async () => {
       try {
@@ -320,5 +389,15 @@
       } catch (_) { /* the program is gone; the next beat tries again */ }
     }, 8000);
     renderNow();
+  }
+
+  MM.initPlayer = function (api, snap) {
+    C.api = api;
+    C.snap = snap;
+    return setEmbedded(snap.config.music.playback === "embedded");
+  };
+
+  MM.syncPlayback = function () {
+    return C.api ? setEmbedded(C.snap.config.music.playback === "embedded") : Promise.resolve();
   };
 })();

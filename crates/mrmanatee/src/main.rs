@@ -420,6 +420,10 @@ async fn run(cli: Cli) -> Result<(), Error> {
             plain_windows,
         } => {
             let (dry_run, no_wake) = (*dry_run, *no_wake);
+            if !dry_run {
+                // A one-shot run has no page to play in: hand the request over.
+                cfg.music.playback = mrmanatee_core::config::PlaybackMode::Handoff;
+            }
             let platform = match platform.as_str() {
                 "android" => Platform::Android,
                 "ios" => Platform::Ios,

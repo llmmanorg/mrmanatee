@@ -293,9 +293,16 @@ launch = "{'app' if a.browser == 'chromium' else 'default'}"
     open(work + "/bin/xdg-open", "w").write("#!/bin/sh\necho \"$1\" >> %s/opened.log\n" % work)
     os.chmod(work + "/bin/xdg-open", 0o755)
     env["PATH"] = work + "/bin:" + env["PATH"]
+    try:
+        urllib.request.urlopen(base + "/", timeout=2)
+        sys.exit(f"port {a.port} is already served by another program; free it or pass --port")
+    except OSError:
+        pass
     app = subprocess.Popen([a.app, "serve", "--port", str(a.port), "--audio-feed-dir", work + "/feed"],
                            env=env, stdout=open(work + "/app.log", "w"), stderr=subprocess.STDOUT)
-    wait(lambda: urllib.request.urlopen(base + "/", timeout=2).status == 200, 30)
+    if not wait(lambda: app.poll() is not None or urllib.request.urlopen(base + "/", timeout=2).status == 200, 30) \
+            or app.poll() is not None:
+        sys.exit("the program did not start:\n" + open(work + "/app.log").read()[-2000:])
 
     procs = [app]
     try:
@@ -650,7 +657,6 @@ def firefox_flow(a, base, work, procs):
     ]:
         api(base, "/api/command", {"text": text}, "POST")
         record("firefox typed " + name, wait(lambda: check(snap()), 40), snap())
-    write_results(a)
 
 
 def write_results(a):
@@ -662,3 +668,4 @@ def write_results(a):
 
 
 main()
+sys.exit(1 if any(not r["ok"] for r in RESULTS) else 0)
