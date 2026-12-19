@@ -286,7 +286,7 @@ impl Hub {
         let mut ev = Vec::new();
         {
             let mut i = self.inner.lock().unwrap();
-            if !i.queued_at.is_some_and(|t| t.elapsed() > max_age) {
+            if i.queued_at.is_none_or(|t| t.elapsed() <= max_age) {
                 return;
             }
             i.queue = None;
