@@ -335,13 +335,16 @@ impl App {
             handle: handle.clone(),
         });
         let weak = Arc::downgrade(&hub);
+        let expiring = app.last_resolution.clone();
         handle.spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 match weak.upgrade() {
                     Some(h) => {
                         h.prune(mrmanatee_player::hub::PAGE_TIMEOUT);
-                        h.expire_queue(mrmanatee_player::hub::QUEUE_TTL);
+                        if h.expire_queue(mrmanatee_player::hub::QUEUE_TTL) {
+                            *expiring.lock().unwrap() = None;
+                        }
                     }
                     None => break,
                 }

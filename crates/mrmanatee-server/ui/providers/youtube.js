@@ -199,6 +199,7 @@
 
     stop() {
       this.wanted = false;
+      this.tracks = [];
       clearTimeout(this.watchdog);
       if (this.player) {
         this.player.stopVideo();

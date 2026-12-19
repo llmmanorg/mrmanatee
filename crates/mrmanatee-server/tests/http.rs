@@ -732,7 +732,6 @@ async fn only_the_active_page_can_report_and_reports_reach_the_snapshot() {
         .await
         .unwrap();
     assert_eq!(snap["player"]["state"], "playing");
-    assert_eq!(snap["player"]["title"], "Fixture title");
     assert_eq!(snap["player"]["volume"], 55);
     let bad = c
         .post(format!("{}/api/player/report", r.base))

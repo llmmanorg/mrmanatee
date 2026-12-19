@@ -181,19 +181,29 @@ impl Hub {
         ev.push(HubEvent::Command { target, cmd });
     }
 
-    fn drop_page(i: &mut Inner, id: &str, ev: &mut Vec<HubEvent>) {
+    /// Removes a page. Returns whether it was the active one.
+    fn remove_page(i: &mut Inner, id: &str) -> bool {
         i.pages.remove(id);
         i.order.retain(|p| p != id);
-        if i.active.as_deref() == Some(id) {
-            i.active = i.order.first().cloned();
-            i.blocked = false;
-            i.ducked = false;
-            if i.active.is_some() {
-                let resume = i.want_playing;
-                Self::push_load(i, resume, ev);
-            } else {
-                i.state = PlayerState::Idle;
-            }
+        i.active.as_deref() == Some(id)
+    }
+
+    /// Hands playback to the first remaining page after the active one left.
+    fn promote_first(i: &mut Inner, ev: &mut Vec<HubEvent>) {
+        i.active = i.order.first().cloned();
+        i.blocked = false;
+        i.ducked = false;
+        if i.active.is_some() {
+            let resume = i.want_playing;
+            Self::push_load(i, resume, ev);
+        } else {
+            i.state = PlayerState::Idle;
+        }
+    }
+
+    fn drop_page(i: &mut Inner, id: &str, ev: &mut Vec<HubEvent>) {
+        if Self::remove_page(i, id) {
+            Self::promote_first(i, ev);
         }
     }
 
@@ -271,8 +281,12 @@ impl Hub {
                 .filter(|(_, p)| p.last_seen.elapsed() > max_age)
                 .map(|(k, _)| k.clone())
                 .collect();
+            let mut lost_active = false;
             for id in stale {
-                Self::drop_page(&mut i, &id, &mut ev);
+                lost_active |= Self::remove_page(&mut i, &id);
+            }
+            if lost_active {
+                Self::promote_first(&mut i, &mut ev);
             }
         }
         if !ev.is_empty() {
@@ -282,12 +296,13 @@ impl Hub {
     }
 
     /// Forgets a queue older than `max_age`, finished or not, and stops it.
-    pub fn expire_queue(&self, max_age: Duration) {
+    /// Returns whether a queue expired.
+    pub fn expire_queue(&self, max_age: Duration) -> bool {
         let mut ev = Vec::new();
         {
             let mut i = self.inner.lock().unwrap();
             if i.queued_at.is_none_or(|t| t.elapsed() <= max_age) {
-                return;
+                return false;
             }
             i.queue = None;
             i.queued_at = None;
@@ -304,6 +319,7 @@ impl Hub {
         }
         ev.push(HubEvent::Changed);
         self.fire(ev);
+        true
     }
 
     /// The user asked, on this page, to take over playback.
@@ -402,7 +418,9 @@ impl Hub {
                     if let Some(q) = i.queue.as_mut() {
                         q.set_index(index);
                     }
-                    if let Some(t) = title.filter(|t| !t.is_empty()) {
+                    if i.queue.is_none() {
+                        // No queue: a title would be expired search data.
+                    } else if let Some(t) = title.filter(|t| !t.is_empty()) {
                         i.title = Some(t);
                     } else if let Some(t) = i.queue.as_ref().and_then(|q| q.current()) {
                         i.title = Some(t.title.clone());
@@ -809,10 +827,10 @@ mod tests {
         h.register("a", true);
         h.play("youtube", tracks(2));
         log.lock().unwrap().clear();
-        h.expire_queue(Duration::from_secs(60));
+        assert!(!h.expire_queue(Duration::from_secs(60)));
         assert!(log.lock().unwrap().is_empty());
         std::thread::sleep(Duration::from_millis(30));
-        h.expire_queue(Duration::from_millis(5));
+        assert!(h.expire_queue(Duration::from_millis(5)));
         assert_eq!(commands(&log)[0].1, PageCommand::Stop);
         let snap = h.snapshot();
         assert_eq!(snap.state, PlayerState::Idle);
@@ -827,6 +845,40 @@ mod tests {
         h.prune(Duration::from_millis(5));
         assert!(!h.has_active_page());
         assert!(!h.heartbeat("a", true));
+    }
+
+    #[test]
+    fn a_stale_page_is_not_promoted_while_pruning() {
+        let (h, log) = hub();
+        h.register("a", true);
+        h.register("b", true);
+        h.play("youtube", tracks(2));
+        std::thread::sleep(Duration::from_millis(30));
+        h.register("c", true);
+        log.lock().unwrap().clear();
+        h.prune(Duration::from_millis(15));
+        let loads: Vec<_> = commands(&log).into_iter().map(|c| c.0).collect();
+        assert_eq!(loads, vec!["c".to_string()]);
+    }
+
+    #[test]
+    fn an_expired_queue_ignores_the_title_a_page_reports() {
+        let (h, _) = hub();
+        h.register("a", true);
+        h.play("youtube", tracks(2));
+        std::thread::sleep(Duration::from_millis(30));
+        h.expire_queue(Duration::from_millis(5));
+        h.report(
+            "a",
+            Report::State {
+                state: PlayerState::Stopped,
+                index: 0,
+                title: Some("old".into()),
+                volume: None,
+                muted: None,
+            },
+        );
+        assert_eq!(h.snapshot().title, None);
     }
 
     #[test]
