@@ -109,6 +109,25 @@ class Page:
             self.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
 
 
+def owns_listener(pid, port):
+    """True when the process holds the listening socket on this loopback port."""
+    inodes = set()
+    for f in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = open(f).read().splitlines()[1:]
+        except OSError:
+            continue
+        for r in rows:
+            c = r.split()
+            if c[3] == "0A" and int(c[1].rsplit(":", 1)[1], 16) == port:
+                inodes.add("socket:[%s]" % c[9])
+    try:
+        fds = os.listdir("/proc/%d/fd" % pid)
+        return any(os.readlink("/proc/%d/fd/%s" % (pid, fd)) in inodes for fd in fds)
+    except OSError:
+        return False
+
+
 def wait(cond, secs, step=0.25):
     end = time.time() + secs
     while time.time() < end:
@@ -300,8 +319,7 @@ launch = "{'app' if a.browser == 'chromium' else 'default'}"
         pass
     app = subprocess.Popen([a.app, "serve", "--port", str(a.port), "--audio-feed-dir", work + "/feed"],
                            env=env, stdout=open(work + "/app.log", "w"), stderr=subprocess.STDOUT)
-    if not wait(lambda: app.poll() is not None or urllib.request.urlopen(base + "/", timeout=2).status == 200, 30) \
-            or app.poll() is not None:
+    if not wait(lambda: app.poll() is not None or owns_listener(app.pid, a.port), 30) or app.poll() is not None:
         sys.exit("the program did not start:\n" + open(work + "/app.log").read()[-2000:])
 
     procs = [app]
