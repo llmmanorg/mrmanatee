@@ -126,7 +126,9 @@
   }
 
   async function applyLoad(cmd, gen) {
-    const p = await ensureProvider();
+    let p = await ensureProvider();
+    // A mount begun before this page last changed owner ends empty.
+    if (!p && gen === C.loadGen) p = await ensureProvider();
     if (!p || gen !== C.loadGen) return;
     C.volume = cmd.volume;
     await p.playQueue(cmd.tracks, cmd.index, {
