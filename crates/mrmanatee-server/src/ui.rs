@@ -25,6 +25,16 @@ pub const ASSETS: &[Asset] = &[
         body: include_bytes!("../ui/style.css"),
     },
     Asset {
+        path: "/player.js",
+        content_type: "text/javascript; charset=utf-8",
+        body: include_bytes!("../ui/player.js"),
+    },
+    Asset {
+        path: "/providers/youtube.js",
+        content_type: "text/javascript; charset=utf-8",
+        body: include_bytes!("../ui/providers/youtube.js"),
+    },
+    Asset {
         path: "/manatee.svg",
         content_type: "image/svg+xml",
         body: include_bytes!("../ui/manatee.svg"),

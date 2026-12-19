@@ -1,0 +1,14 @@
+[package]
+name = "mrmanatee-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Mr. Manatee player hub: the queue, the pages that can show the embedded player, and the protocol between the program and the page"
+
+[dependencies]
+mrmanatee-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

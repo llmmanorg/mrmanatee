@@ -6,6 +6,7 @@ members = [
     "crates/mrmanatee-audio",
     "crates/mrmanatee-music",
     "crates/mrmanatee-engine",
+    "crates/mrmanatee-player",
     "crates/mrmanatee-server",
     "crates/mrmanatee",
     "crates/mrmanatee-mobile",
@@ -38,6 +39,7 @@ mrmanatee-llmman = { path = "crates/mrmanatee-llmman" }
 mrmanatee-audio = { path = "crates/mrmanatee-audio" }
 mrmanatee-music = { path = "crates/mrmanatee-music", default-features = false }
 mrmanatee-engine = { path = "crates/mrmanatee-engine" }
+mrmanatee-player = { path = "crates/mrmanatee-player" }
 mrmanatee-server = { path = "crates/mrmanatee-server" }
 
 [profile.release]

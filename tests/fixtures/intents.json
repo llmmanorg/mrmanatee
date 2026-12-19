@@ -150,6 +150,207 @@
   {
    "said": "call my mother",
    "skill": "none"
+  },
+  {
+   "said": "pause the music",
+   "skill": "playback.control",
+   "command": "pause"
+  },
+  {
+   "said": "pause",
+   "skill": "playback.control",
+   "command": "pause"
+  },
+  {
+   "said": "resume",
+   "skill": "playback.control",
+   "command": "resume"
+  },
+  {
+   "said": "keep playing",
+   "skill": "playback.control",
+   "command": "resume"
+  },
+  {
+   "said": "continue the music",
+   "skill": "playback.control",
+   "command": "resume"
+  },
+  {
+   "said": "stop the music",
+   "skill": "playback.control",
+   "command": "stop"
+  },
+  {
+   "said": "stop",
+   "skill": "playback.control",
+   "command": "stop"
+  },
+  {
+   "said": "next song",
+   "skill": "playback.control",
+   "command": "next"
+  },
+  {
+   "said": "skip this one",
+   "skill": "playback.control",
+   "command": "next"
+  },
+  {
+   "said": "skip",
+   "skill": "playback.control",
+   "command": "next"
+  },
+  {
+   "said": "previous song",
+   "skill": "playback.control",
+   "command": "previous"
+  },
+  {
+   "said": "go back to the last song",
+   "skill": "playback.control",
+   "command": "previous"
+  },
+  {
+   "said": "play the previous track",
+   "skill": "playback.control",
+   "command": "previous"
+  },
+  {
+   "said": "turn the volume up",
+   "skill": "playback.control",
+   "command": "volume_up"
+  },
+  {
+   "said": "louder please",
+   "skill": "playback.control",
+   "command": "volume_up"
+  },
+  {
+   "said": "turn it down",
+   "skill": "playback.control",
+   "command": "volume_down"
+  },
+  {
+   "said": "a bit quieter",
+   "skill": "playback.control",
+   "command": "volume_down"
+  },
+  {
+   "said": "volume down",
+   "skill": "playback.control",
+   "command": "volume_down"
+  },
+  {
+   "said": "mute",
+   "skill": "playback.control",
+   "command": "mute"
+  },
+  {
+   "said": "mute the music",
+   "skill": "playback.control",
+   "command": "mute"
+  },
+  {
+   "said": "unmute",
+   "skill": "playback.control",
+   "command": "unmute"
+  },
+  {
+   "said": "unmute the sound",
+   "skill": "playback.control",
+   "command": "unmute"
+  },
+  {
+   "said": "what is playing",
+   "skill": "playback.control",
+   "command": "whats_playing"
+  },
+  {
+   "said": "what song is this",
+   "skill": "playback.control",
+   "command": "whats_playing"
+  },
+  {
+   "said": "what's playing right now",
+   "skill": "playback.control",
+   "command": "whats_playing"
+  },
+  {
+   "said": "set the volume to 30",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 30
+  },
+  {
+   "said": "set the volume to forty",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 40
+  },
+  {
+   "said": "volume 75 percent",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 75
+  },
+  {
+   "said": "turn the volume to fifty",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 50
+  },
+  {
+   "said": "set volume to ten",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 10
+  },
+  {
+   "said": "what is the weather like",
+   "skill": "none"
+  },
+  {
+   "said": "turn on the kitchen lights",
+   "skill": "none"
+  },
+  {
+   "said": "turn the volume down",
+   "skill": "playback.control",
+   "command": "volume_down"
+  },
+  {
+   "said": "make it quieter",
+   "skill": "playback.control",
+   "command": "volume_down"
+  },
+  {
+   "said": "set the volume to thirty",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 30
+  },
+  {
+   "said": "volume to 80 percent",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 80
+  },
+  {
+   "said": "set the volume to fifty",
+   "skill": "playback.control",
+   "command": "set_volume",
+   "level": 50
+  },
+  {
+   "said": "paused the music",
+   "skill": "playback.control",
+   "command": "pause"
+  },
+  {
+   "said": "mutes",
+   "skill": "playback.control",
+   "command": "mute"
   }
  ]
 }

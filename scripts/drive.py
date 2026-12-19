@@ -9,6 +9,7 @@ to click and type in it, the way a person at the keyboard would.
   drive.py wait <id> <text> [s]    wait until the element's text ends with <text>
   drive.py chip <phrase>           press a wake phrase preset in the settings
   drive.py submit <id>             submit a form
+  drive.py eval <javascript>       print the value of an expression
 """
 import json
 import sys
@@ -56,6 +57,8 @@ def main():
                      f"e.value={json.dumps(args[1])};e.dispatchEvent(new Event('input',{{bubbles:true}}));}})()")
     elif cmd == "submit":
         evaluate(ws, f"document.getElementById({json.dumps(args[0])}).requestSubmit()")
+    elif cmd == "eval":
+        print(evaluate(ws, args[0]))
     elif cmd == "text":
         print(evaluate(ws, f"document.getElementById({json.dumps(args[0])}).textContent"))
     elif cmd == "wait":

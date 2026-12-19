@@ -15,6 +15,10 @@ import android.widget.TextView
 /**
  * A web view over the server that runs inside this app. The page is the same
  * web front end the desktop program serves; everything it does is in Rust.
+ * Music plays in the provider's official embedded player inside that page.
+ * The page is loaded from the local server, so the embedded player sees the
+ * page's own address as the embedding page (the Referer), and the page also
+ * passes this app's identifier, org.llmman.mrmanatee, as widget_referrer.
  */
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -27,10 +31,14 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.parseColor("#0B2A3D"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // The embedded player starts without a tap, as a smart speaker would.
+            settings.mediaPlaybackRequiresUserGesture = false
             webViewClient = object : WebViewClient() {
                 // Anything that is not the in-app page opens in the system browser.
+                // Frames inside the page (the provider's embedded player) are
+                // not navigations away from it.
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (request.url.host == "127.0.0.1") return false
+                    if (!request.isForMainFrame || request.url.host == "127.0.0.1") return false
                     startActivity(Intent(Intent.ACTION_VIEW, request.url))
                     return true
                 }

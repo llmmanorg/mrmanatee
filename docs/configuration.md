@@ -23,14 +23,31 @@ base_url = "http://127.0.0.1:17434"
 api_key = ""                    # optional, sent as a bearer key
 speech_model = "hf.co/handy-computer/canary-1b-v2-gguf:Q4_K_M"
 chat_model = "hf.co/unsloth/Qwen3-1.7B-GGUF:Q4_K_M"
-tts_model = ""                  # optional: spoken replies through /v1/audio/speech
+tts_model = ""                  # speech model for spoken replies (/v1/audio/speech);
+                                # empty: replies are short distinct sounds
 timeout_secs = 120
 
 [music]
-youtube_api_key = ""            # optional, your own YouTube Data API v3 key
+playback = "embedded"           # "embedded": YouTube's player inside the page (default)
+                                # "handoff": ask the YouTube Music client to play
+youtube_api_key = ""            # your own YouTube Data API v3 key; needed to search
+terms_accepted = false          # YouTube terms and privacy notice accepted (page asks once)
+volume_step = 10                # "louder" / "quieter", in percent
+duck_percent = 20               # music volume while the assistant listens or speaks
+queue_size = 10                 # items fetched by the one search per request (1 to 25)
+# youtube_api_base = ""         # tests and demos only: serve the API from a labelled fixture
+
+[ui]
+open_on_start = false           # open the page when the program starts
+launch = "app"                  # how the program opens the page: "app" is a browser window
+                                # with sound allowed (Chromium family switch, Firefox
+                                # profile), "default" is the default browser
 
 [audio]
 listen_on_start = true          # `mrmanatee serve` starts hands-free listening
+listen_while_playing = true     # while the player plays, listen in overlapping windows so that
+                                # the wake phrase works over singing; false waits for silence,
+                                # which music with a voice never gives (ADR 0002)
 
 [server]                        # the web UI and API; applies at the next start
 bind = "127.0.0.1"              # any other address needs access_key
@@ -39,6 +56,38 @@ access_key = ""                 # `mrmanatee gen-key` makes one
 allowed_hosts = []              # extra Host names, `*` matches any substring
 allowed_origins = []            # extra Origins, `*` matches any substring
 ```
+
+### Playback
+
+* `playback = "embedded"` (default): "play X" makes one YouTube Data API
+  search, builds a queue from embeddable results and plays it in the player on
+  the page; pause, resume, stop, next, previous, volume up and down, set
+  volume, mute, unmute and "what is playing" are voice commands (and work as
+  typed commands) that act on that player.
+* Without `youtube_api_key` no search is possible: the program says so, shows
+  where to set the key and opens a YouTube Music search instead (the
+  hand-off). `playback = "handoff"` always does that.
+* Until `terms_accepted` is true (the page asks once, or run
+  `mrmanatee accept-terms`) the program does not play in the page. A missing
+  key is reported before that: with no `youtube_api_key` the program gives the
+  no-key notice and the hand-off whether or not the terms were accepted (a
+  fresh installation does exactly this), because the hand-off uses neither the
+  embedded player nor the Data API. The terms are asked for when a key is set
+  and a play in the page would otherwise happen.
+* Spoken replies: set `tts_model` to a speech model of llmman. The reply text
+  is sent to llmman's `/v1/audio/speech`, played by the page that plays the
+  music, and the music is lowered to `duck_percent` meanwhile. Without a model
+  the replies are three distinct short sounds: done, error and "needs
+  attention". When llmman itself cannot be reached no speech can be made, so an
+  error is signalled with the error sound and shown on the page.
+* The music is also lowered to `duck_percent` while a request is captured and
+  restored when it is done. While the player plays, speech alone does not start
+  a capture (it may be the singing): the music is lowered once the wake phrase
+  was heard, or for push to talk (see `listen_while_playing` and ADR 0002).
+
+Other commands: `mrmanatee open` opens the page in a browser window with sound
+allowed (see the README), `mrmanatee accept-terms`, and `mrmanatee autostart
+enable|disable|status` to start the program when you log in.
 
 Command line options override the file for one run: `--bind`, `--port`,
 `--access-key` (or `MRMANATEE_ACCESS_KEY`), `--allowed-host`,
@@ -79,7 +128,7 @@ How it behaves:
 ### Measured behaviour
 
 Counts from `cargo test -p mrmanatee-engine --test live_llmman -- --ignored`
-(run on 2026-12-17 against a real llmman 0.1.729 on a 16-thread CPU without a
+(run on 2026-12-18 against a real llmman 0.1.729 on a 16-thread CPU without a
 GPU, with the default models), on 40 synthetic clips made
 with llmman's speech endpoint (one synthetic voice, clean audio, no noise).
 Each phrase is scored against all 40 clips: its own 10 are the positives and

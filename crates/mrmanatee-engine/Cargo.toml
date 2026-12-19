@@ -12,6 +12,7 @@ mrmanatee-core.workspace = true
 mrmanatee-llmman.workspace = true
 mrmanatee-audio.workspace = true
 mrmanatee-music.workspace = true
+mrmanatee-player.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
