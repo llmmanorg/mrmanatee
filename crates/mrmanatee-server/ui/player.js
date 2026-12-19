@@ -32,7 +32,7 @@
     lowered: false,
     titleTimer: null,
     heartbeat: null,
-    say: { queue: [], busy: false },
+    say: { count: 0, playing: new Set() }, // replies played so far, and those still sounding
   };
   MM.controller = C;
 
@@ -226,6 +226,7 @@
     C.active = false;
     C.epoch++;
     C.loadGen++;
+    C.say.playing.forEach((stop) => stop());
     C.pending = null;
     C.resumeLater = false;
     if (C.provider) {
@@ -251,13 +252,20 @@
   async function playSay(e) {
     const duckPercent = C.snap ? C.snap.config.music.duck_percent : 20;
     const path = e.audio ? "/api/say/" + e.audio_id + ".wav" : "/api/earcon/" + e.tone + ".wav";
+    const epoch = C.epoch;
     let url;
     try {
       url = await fetchAudio(path);
     } catch (_) {
       return;
     }
-    setDuck("say", true, duckPercent);
+    if (C.epoch !== epoch) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    // Each reply ducks under a key of its own: the music stays lowered until the last one ends.
+    const duck = "say" + ++C.say.count;
+    setDuck(duck, true, duckPercent);
     const audio = new Audio(url);
     let finished = false;
     const done = () => {
@@ -265,8 +273,14 @@
       finished = true;
       clearTimeout(guard);
       URL.revokeObjectURL(url);
-      setDuck("say", false);
+      C.say.playing.delete(stop);
+      setDuck(duck, false);
     };
+    const stop = () => {
+      audio.pause();
+      done();
+    };
+    C.say.playing.add(stop);
     // Some outputs never report the end of a short sound: restore the music
     // after the sound's own length (or a short limit) in any case.
     let guard = setTimeout(done, 12000);
@@ -281,6 +295,7 @@
     try {
       await audio.play();
     } catch (_) {
+      if (finished) return;
       done();
       showBanner("Your browser blocked the sound. Click anywhere on this page once to allow it.");
     }
