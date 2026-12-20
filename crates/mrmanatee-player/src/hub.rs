@@ -105,6 +105,9 @@ const TRANSIENT_PLAYER_ERROR: i64 = 5;
 
 pub struct Hub {
     inner: Mutex<Inner>,
+    /// Serialises `play` and `expire_queue` from their state change to the
+    /// delivery of their events, so a late `Stop` cannot follow a new `Load`.
+    queue_gate: Mutex<()>,
     emit: Arc<dyn Fn(HubEvent) + Send + Sync>,
     arrived: Notify,
     volume_step: AtomicU8,
@@ -134,6 +137,7 @@ impl Hub {
                 ducked: false,
                 retried: Vec::new(),
             }),
+            queue_gate: Mutex::new(()),
             emit,
             arrived: Notify::new(),
             volume_step: AtomicU8::new(volume_step.max(1)),
@@ -298,6 +302,7 @@ impl Hub {
     /// Forgets a queue older than `max_age`, finished or not, and stops it.
     /// Returns whether a queue expired.
     pub fn expire_queue(&self, max_age: Duration) -> bool {
+        let _gate = self.queue_gate.lock().unwrap();
         let mut ev = Vec::new();
         {
             let mut i = self.inner.lock().unwrap();
@@ -374,6 +379,7 @@ impl Hub {
 
     /// Starts a new queue. Without a page it waits for one.
     pub fn play(&self, provider: &str, tracks: Vec<Track>) -> PlayResult {
+        let _gate = self.queue_gate.lock().unwrap();
         let mut ev = vec![HubEvent::Changed];
         let result = {
             let mut i = self.inner.lock().unwrap();
@@ -835,6 +841,54 @@ mod tests {
         let snap = h.snapshot();
         assert_eq!(snap.state, PlayerState::Idle);
         assert_eq!(snap.queue_len, 0);
+    }
+
+    #[test]
+    fn a_new_queue_waits_until_the_expiry_events_are_delivered() {
+        let log: Log = Arc::default();
+        let slot: Arc<std::sync::OnceLock<Arc<Hub>>> = Arc::default();
+        let player: Arc<Mutex<Option<std::thread::JoinHandle<()>>>> = Arc::default();
+        let (l, s, p) = (log.clone(), slot.clone(), player.clone());
+        let hub = Arc::new(Hub::new(
+            Arc::new(move |e| {
+                let is_stop = matches!(
+                    e,
+                    HubEvent::Command {
+                        cmd: PageCommand::Stop,
+                        ..
+                    }
+                );
+                l.lock().unwrap().push(e);
+                if is_stop {
+                    let h = s.get().unwrap().clone();
+                    *p.lock().unwrap() = Some(std::thread::spawn(move || {
+                        h.play("youtube", tracks(1));
+                    }));
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }),
+            10,
+            20,
+        ));
+        slot.set(hub.clone()).ok();
+        hub.register("a", true);
+        hub.play("youtube", tracks(2));
+        std::thread::sleep(Duration::from_millis(30));
+        log.lock().unwrap().clear();
+        assert!(hub.expire_queue(Duration::from_millis(5)));
+        player.lock().unwrap().take().unwrap().join().unwrap();
+        let events = log.lock().unwrap().clone();
+        assert_eq!(events[1], HubEvent::Changed, "{events:?}");
+        let load = events.iter().position(|e| {
+            matches!(
+                e,
+                HubEvent::Command {
+                    cmd: PageCommand::Load { .. },
+                    ..
+                }
+            )
+        });
+        assert!(load.is_some_and(|n| n > 1), "{events:?}");
     }
 
     #[test]
