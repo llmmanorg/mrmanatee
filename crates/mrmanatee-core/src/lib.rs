@@ -9,12 +9,15 @@ pub mod intent;
 pub mod state;
 pub mod wake;
 
-pub use action::{Action, HandoffSource, Platform, Resolution};
+pub use action::{Action, HandoffSource, Platform, Resolution, Say, Tone, Track};
 pub use config::{
-    AudioConfig, Config, LlmmanConfig, MusicConfig, ServerConfig, WakeConfig, DEFAULT_BIND,
-    DEFAULT_PORT, DEFAULT_WAKE_PHRASE, WAKE_PRESETS,
+    AudioConfig, Config, LlmmanConfig, MusicConfig, PlaybackMode, ServerConfig, UiConfig, UiLaunch,
+    WakeConfig, DEFAULT_BIND, DEFAULT_PORT, DEFAULT_WAKE_PHRASE, WAKE_PRESETS,
 };
 pub use error::{Error, Result};
-pub use intent::{Intent, IntentCatalog, MediaKind, MusicPlaySkill, PlayRequest, Skill};
+pub use intent::{
+    looks_like_command, Intent, IntentCatalog, MediaKind, MusicPlaySkill, PlayRequest,
+    PlaybackSkill, Skill, Transport,
+};
 pub use state::{Event, State, StateMachine};
-pub use wake::{WakeMatch, WakeMatcher};
+pub use wake::{first_sentence, WakeHit, WakeMatch, WakeMatcher};

@@ -4,8 +4,19 @@ import WebKit
 
 /// A web view over the server that runs inside this app. The page is the same
 /// web front end the desktop program serves; everything it does is in Rust.
+/// Music plays in the provider's official embedded player inside that page;
+/// the page is loaded from the local server, so the player sees the page's own
+/// address as the embedding page and the page passes org.llmman.mrmanatee as
+/// widget_referrer.
 final class WebViewController: UIViewController, WKNavigationDelegate {
-    private let web = WKWebView(frame: .zero)
+    // Media may start without a tap and plays inline: the embedded player is
+    // meant to start by voice command, as on a smart speaker.
+    private let web: WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        return WKWebView(frame: .zero, configuration: config)
+    }()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -99,7 +110,7 @@ private func hostRequestMicrophone() -> Int32 {
     _ = done.wait(timeout: .now() + 60)
     if granted {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])
         try? session.setActive(true)
     }
     return granted ? 0 : 1

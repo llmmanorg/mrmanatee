@@ -3,6 +3,8 @@
 //! that takes a WAV file or a text command and prints the resolved action as
 //! JSON (`--dry-run` launches nothing).
 
+mod browser;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -10,8 +12,9 @@ use std::sync::Arc;
 use clap::{Args, Parser, Subcommand};
 use mrmanatee_audio::gate::{Gate, GateConfig};
 use mrmanatee_audio::wav;
+use mrmanatee_audio::window::{WindowConfig, Windower};
 use mrmanatee_core::config::config_path;
-use mrmanatee_core::{Config, Error, Platform, WakeMatcher};
+use mrmanatee_core::{Config, Error, Platform, ServerConfig, UiLaunch, WakeMatcher};
 use mrmanatee_engine::{Engine, EventSink, Outcome};
 use mrmanatee_music::{DesktopLauncher, Launcher, RecordingLauncher};
 use mrmanatee_server::{App, AppOptions};
@@ -114,6 +117,17 @@ enum Cmd {
         dry_run: bool,
         #[arg(long, value_parser = ["desktop", "android", "ios"], default_value = "desktop")]
         platform: String,
+        /// With --wav: listen as the program does while the player plays
+        /// sound: overlapping windows, the phrase anywhere in one.
+        #[arg(long, requires = "wav", conflicts_with = "no_wake")]
+        while_playing: bool,
+        /// With --while-playing: print one line per window.
+        #[arg(long, requires = "while_playing")]
+        trace: bool,
+        /// With --while-playing: a window every 1.5 s while voice lasts
+        /// (measurement only; the program uses the adaptive rule).
+        #[arg(long, requires = "while_playing", hide = true)]
+        plain_windows: bool,
     },
     /// Test the wake phrase matcher on text.
     WakeCheck { phrase: String, text: String },
@@ -125,6 +139,23 @@ enum Cmd {
     Config,
     /// Print a random access key for `serve --access-key`.
     GenKey,
+    /// Open the web UI of the running program in a browser window with
+    /// sound allowed to start for this page (see the README for each browser).
+    Open {
+        /// `app`: a window of an installed browser with autoplay permitted
+        /// (Chromium family switch, or a Firefox profile of its own);
+        /// `default`: the system's default browser.
+        #[arg(long, value_parser = ["app", "default"], default_value = "app")]
+        browser: String,
+    },
+    /// Record that you accepted the YouTube Terms of Service and read the
+    /// privacy notice (the web page asks for the same once).
+    AcceptTerms,
+    /// Start mrmanatee when you log in (macOS, Linux, Windows).
+    Autostart {
+        #[arg(value_parser = ["enable", "disable", "status"])]
+        action: String,
+    },
 }
 
 fn config_file(cli: &Cli) -> Option<PathBuf> {
@@ -158,6 +189,57 @@ fn load_config(cli: &Cli) -> Result<Config, Error> {
         cfg.music.youtube_api_key = Some(v.clone());
     }
     Ok(cfg.cleaned())
+}
+
+/// The address the web UI is served on, as a browser on this machine opens it.
+fn ui_url(server: &ServerConfig) -> String {
+    let host = match server.bind.trim() {
+        "0.0.0.0" | "::" | "[::]" | "" => "127.0.0.1".to_string(),
+        h if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+        h => h.to_string(),
+    };
+    let key = server
+        .access_key
+        .as_deref()
+        .map(|k| format!("#key={k}"))
+        .unwrap_or_default();
+    format!("http://{host}:{}/{key}", server.port)
+}
+
+fn autostart(action: &str) -> Result<(), Error> {
+    let exe = std::env::current_exe().map_err(|e| Error::Other(e.to_string()))?;
+    let exe = exe.to_string_lossy().into_owned();
+    let launch = auto_launch::AutoLaunchBuilder::new()
+        .set_app_name("mrmanatee")
+        .set_app_path(&exe)
+        .set_args(&["serve"])
+        .build()
+        .map_err(|e| Error::Other(format!("autostart: {e}")))?;
+    match action {
+        "enable" => {
+            // The library writes ~/.config/autostart/mrmanatee.desktop but
+            // does not create the folder, which a fresh account may lack.
+            #[cfg(target_os = "linux")]
+            if let Some(dir) = dirs::config_dir() {
+                std::fs::create_dir_all(dir.join("autostart"))
+                    .map_err(|e| Error::Other(format!("autostart: {e}")))?;
+            }
+            launch
+                .enable()
+                .map_err(|e| Error::Other(format!("autostart: {e}")))?
+        }
+        "disable" => launch
+            .disable()
+            .map_err(|e| Error::Other(format!("autostart: {e}")))?,
+        _ => {}
+    }
+    let on = launch
+        .is_enabled()
+        .map_err(|e| Error::Other(format!("autostart: {e}")))?;
+    print(
+        &json!({"autostart": if on { "enabled" } else { "disabled" }, "runs": format!("{exe} serve")}),
+    );
+    Ok(())
 }
 
 fn print(v: &impl serde::Serialize) {
@@ -199,12 +281,27 @@ async fn serve(cli: &Cli, args: &ServeArgs, mut cfg: Config) -> Result<(), Error
         .map_err(Error::Config)?;
     let path =
         config_file(cli).ok_or_else(|| Error::Config("no configuration directory".into()))?;
+    let config_dir = path
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let ui_url = ui_url(&cfg.server);
+    let app_window = cfg.ui.launch == UiLaunch::App;
     let mut opts = AppOptions::new(path, Platform::current(), Arc::new(DesktopLauncher));
+    {
+        let url = ui_url.clone();
+        let dir = config_dir.clone();
+        opts.ui_opener = Some(Arc::new(move || {
+            browser::open(&url, app_window, &dir)
+                .map(|how| eprintln!("Opened the web UI in a {how}."))
+        }));
+    }
     opts.feed_dir = args.audio_feed_dir.clone();
     opts.dry_run = args.dry_run;
     opts.dwell_ms = args.dwell_ms;
     let server_cfg = cfg.server.clone();
     let listen = !args.no_listen && cfg.audio.listen_on_start;
+    let open_on_start = cfg.ui.open_on_start;
     let app = App::new(opts, cfg)?;
     let mut server = mrmanatee_server::start(app.clone(), server_cfg.clone()).await?;
     let host = if server.addr.ip().is_unspecified() {
@@ -227,6 +324,12 @@ async fn serve(cli: &Cli, args: &ServeArgs, mut cfg: Config) -> Result<(), Error
         }
     }
     app.start_if_configured(Some(listen));
+    if open_on_start {
+        match browser::open(&ui_url, app_window, &config_dir) {
+            Ok(how) => eprintln!("Opened the web UI in a {how}."),
+            Err(e) => eprintln!("Could not open the web UI: {}", e.user_message()),
+        }
+    }
     match app.mic_live() {
         true => eprintln!("Microphone is live (source: {:?}).", app.mic_source()),
         false => eprintln!("Microphone is off."),
@@ -251,6 +354,26 @@ async fn run(cli: Cli) -> Result<(), Error> {
     let mut cfg = load_config(&cli)?;
     match &cli.command {
         Cmd::GenKey => Ok(()),
+        Cmd::Autostart { action } => autostart(action),
+        Cmd::AcceptTerms => {
+            let path = config_file(&cli)
+                .ok_or_else(|| Error::Config("no configuration directory".into()))?;
+            let mut stored = Config::load(&path)?;
+            stored.music.terms_accepted = true;
+            stored.save(&path)?;
+            print(&json!({"terms_accepted": true, "config": path.display().to_string()}));
+            Ok(())
+        }
+        Cmd::Open { browser: how } => {
+            let path = config_file(&cli)
+                .ok_or_else(|| Error::Config("no configuration directory".into()))?;
+            let dir = path.parent().map(PathBuf::from).unwrap_or_default();
+            let used = browser::open(&ui_url(&cfg.server), how == "app", &dir)?;
+            print(
+                &json!({"opened": ui_url(&ServerConfig { access_key: None, ..cfg.server.clone() }), "with": used}),
+            );
+            Ok(())
+        }
         Cmd::Serve(args) => serve(&cli, args, cfg).await,
         Cmd::WakeCheck { phrase, text } => {
             let m = WakeMatcher::new(phrase)?;
@@ -292,8 +415,15 @@ async fn run(cli: Cli) -> Result<(), Error> {
             no_wake,
             dry_run,
             platform,
+            while_playing,
+            trace,
+            plain_windows,
         } => {
             let (dry_run, no_wake) = (*dry_run, *no_wake);
+            if !dry_run {
+                // A one-shot run has no page to play in: hand the request over.
+                cfg.music.playback = mrmanatee_core::config::PlaybackMode::Handoff;
+            }
             let platform = match platform.as_str() {
                 "android" => Platform::Android,
                 "ios" => Platform::Ios,
@@ -314,6 +444,37 @@ async fn run(cli: Cli) -> Result<(), Error> {
                     let pcm = wav::decode_to_16k(&bytes)?;
                     if no_wake {
                         print(&engine.handle_clip(&pcm).await?);
+                    } else if *while_playing {
+                        let cfg = if *plain_windows {
+                            WindowConfig {
+                                rise_ratio: 0.0,
+                                hop_ms: 1_500,
+                                ..WindowConfig::default()
+                            }
+                        } else {
+                            WindowConfig::default()
+                        };
+                        let mut windower = Windower::new(cfg);
+                        let tail = vec![0i16; 16_000 * 2];
+                        for chunk in pcm.chunks(320).chain(tail.chunks(320)) {
+                            for w in windower.push(chunk) {
+                                let v = engine.handle_window(&w).await?;
+                                if v.restart {
+                                    windower.restart();
+                                }
+                                if v.followup {
+                                    windower.request_followup();
+                                }
+                                if *trace || !matches!(v.outcome, Outcome::Ignored { .. }) {
+                                    print(&json!({"end_ms": w.end_ms, "voiced_ms": w.voiced_ms,
+                                        "settled": w.settled, "verdict": v}));
+                                }
+                            }
+                        }
+                        if let Some(v) = engine.flush_pending().await {
+                            print(&json!({"flushed": true, "verdict": v}));
+                        }
+                        print(&json!({"stats": engine.stats()}));
                     } else {
                         let mut gate = Gate::new(GateConfig::default());
                         let mut utterances = gate.push(&pcm);

@@ -12,10 +12,14 @@ use std::time::Duration;
 
 use mrmanatee_audio::feed;
 use mrmanatee_core::{
-    Config, Error, Platform, Result, State, WakeMatcher, DEFAULT_WAKE_PHRASE, WAKE_PRESETS,
+    Config, Error, Platform, Result, Say, State, Tone, WakeMatcher, DEFAULT_WAKE_PHRASE,
+    WAKE_PRESETS,
 };
-use mrmanatee_engine::{run_listener, Engine, EngineEvent, EventSink, ListenControl, Outcome};
+use mrmanatee_engine::{
+    run_listener, Engine, EngineEvent, EventSink, ListenControl, Outcome, UiOpener,
+};
 use mrmanatee_music::Launcher;
+use mrmanatee_player::{Hub, HubEvent, PlayerSnapshot, Report};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::watch;
@@ -23,6 +27,14 @@ use tokio::sync::watch;
 use crate::security;
 
 const LOG_CAPACITY: usize = 256;
+
+const BLOCKED_SAY: &str = "Your browser blocked sound. Click anywhere on the Mr. Manatee page \
+    once, and the music will start.";
+
+/// Identifies this program to the provider's embedded player, which asks
+/// embedding pages to identify themselves (reverse-DNS application id).
+pub const APP_ID: &str = "org.llmman.mrmanatee";
+pub const YOUTUBE_TERMS_URL: &str = "https://www.youtube.com/t/terms";
 
 /// Audio chunks, and whatever must stay alive while they are read (the open microphone).
 type Source = (Receiver<Vec<i16>>, Option<Box<dyn Send>>);
@@ -42,6 +54,9 @@ pub struct AppOptions {
     /// How long the web UI keeps each state on screen at least.
     pub dwell_ms: u64,
     pub mic_permission: Option<MicPermission>,
+    /// Opens the web UI in a browser when a play command arrives and no page
+    /// is connected (desktop). The mobile apps are their own page.
+    pub ui_opener: Option<UiOpener>,
 }
 
 impl AppOptions {
@@ -54,6 +69,7 @@ impl AppOptions {
             dry_run: false,
             dwell_ms: 900,
             mic_permission: None,
+            ui_opener: None,
         }
     }
 }
@@ -136,7 +152,9 @@ pub enum MicSource {
 
 pub struct App {
     opts: AppOptions,
-    engine: RwLock<Arc<Engine>>,
+    hub: Arc<Hub>,
+    says: Arc<Mutex<Says>>,
+    engine: Arc<RwLock<Option<Arc<Engine>>>>,
     log: Arc<EventLog>,
     hands_free: Mutex<Option<Listener>>,
     one_shot: Mutex<Option<Listener>>,
@@ -153,16 +171,51 @@ fn play_async(pcm: Vec<i16>, rate: u32) {
     let _ = (pcm, rate);
 }
 
-fn make_sink(log: Arc<EventLog>, last: Arc<Mutex<Option<Value>>>) -> EventSink {
+fn tone_name(t: Tone) -> &'static str {
+    match t {
+        Tone::Info => "info",
+        Tone::Error => "error",
+        Tone::Attention => "attention",
+    }
+}
+
+/// The last few spoken replies, kept in memory for the page to fetch.
+#[derive(Default)]
+pub struct Says {
+    next: u64,
+    items: VecDeque<(u64, Vec<u8>)>,
+}
+
+impl Says {
+    fn store(&mut self, wav: Option<Vec<u8>>) -> u64 {
+        self.next += 1;
+        if let Some(w) = wav {
+            self.items.push_back((self.next, w));
+            while self.items.len() > 8 {
+                self.items.pop_front();
+            }
+        }
+        self.next
+    }
+}
+
+fn make_sink(
+    log: Arc<EventLog>,
+    last: Arc<Mutex<Option<Value>>>,
+    hub: Arc<Hub>,
+    says: Arc<Mutex<Says>>,
+) -> EventSink {
     Arc::new(move |e: EngineEvent| {
         let payload = match e {
             EngineEvent::State(s) => {
                 use mrmanatee_audio::earcon;
                 match &s {
-                    State::Listening => play_async(earcon::listening(), earcon::EARCON_RATE),
-                    State::HandingOff => play_async(earcon::done(), earcon::EARCON_RATE),
-                    State::Error { .. } => play_async(earcon::error(), earcon::EARCON_RATE),
-                    _ => {}
+                    State::Listening => {
+                        hub.duck(true);
+                        play_async(earcon::listening(), earcon::EARCON_RATE)
+                    }
+                    State::Idle | State::HandingOff | State::Error { .. } => hub.duck(false),
+                    State::Interpreting => {}
                 }
                 json!({"type": "state", "state": s})
             }
@@ -175,11 +228,18 @@ fn make_sink(log: Arc<EventLog>, last: Arc<Mutex<Option<Value>>>) -> EventSink {
                 *last.lock().unwrap() = Some(v.clone());
                 json!({"type": "resolved", "resolution": v})
             }
-            EngineEvent::ReplyAudio(wav) => {
-                if let Ok(pcm) = mrmanatee_audio::wav::decode_to_16k(&wav) {
-                    play_async(pcm, mrmanatee_audio::SAMPLE_RATE);
+            EngineEvent::Say { say, audio } => {
+                use mrmanatee_audio::earcon;
+                let tone = tone_name(say.tone);
+                let has_audio = audio.is_some();
+                if !hub.has_active_page() {
+                    match audio.as_deref().map(mrmanatee_audio::wav::decode_to_16k) {
+                        Some(Ok(pcm)) => play_async(pcm, mrmanatee_audio::SAMPLE_RATE),
+                        _ => play_async(earcon::for_tone(tone), earcon::EARCON_RATE),
+                    }
                 }
-                return;
+                let id = says.lock().unwrap().store(audio);
+                json!({"type": "say", "audio_id": id, "text": say.text, "tone": tone, "audio": has_audio})
             }
         };
         log.push(payload);
@@ -220,6 +280,14 @@ pub struct Snapshot {
     pub config_path: String,
     pub last_event: u64,
     pub last_resolution: Option<Value>,
+    pub player: PlayerSnapshot,
+    /// The app identifier used to identify the page to the embedded player.
+    pub app_id: &'static str,
+    pub terms_url: &'static str,
+    /// Audio sent to llmman for transcription since the last configuration change.
+    pub listen: mrmanatee_engine::ListenStats,
+    /// Hands-free listening currently works on windows because the player plays.
+    pub listening_in_windows: bool,
 }
 
 /// Which secrets are set. Their values are never sent to the browser.
@@ -236,19 +304,88 @@ impl App {
             .map_err(|_| Error::Other("the app must be created inside a tokio runtime".into()))?;
         let log = Arc::new(EventLog::new());
         let last = Arc::new(Mutex::new(None));
-        let engine = match Self::build_engine(&opts, cfg, &log, &last) {
+        let says = Arc::new(Mutex::new(Says::default()));
+        let engine_slot: Arc<RwLock<Option<Arc<Engine>>>> = Arc::new(RwLock::new(None));
+        let hub_slot: Arc<std::sync::OnceLock<std::sync::Weak<Hub>>> = Arc::default();
+        let hub = Arc::new(Hub::new(
+            Self::hub_sink(
+                log.clone(),
+                engine_slot.clone(),
+                hub_slot.clone(),
+                handle.clone(),
+            ),
+            cfg.music.volume_step,
+            cfg.music.duck_percent,
+        ));
+        let _ = hub_slot.set(Arc::downgrade(&hub));
+        let engine = match Self::build_engine(&opts, cfg, &log, &last, &hub, &says) {
             Ok(e) => e,
-            Err(_) => Self::build_engine(&opts, Config::default(), &log, &last)?,
+            Err(_) => Self::build_engine(&opts, Config::default(), &log, &last, &hub, &says)?,
         };
-        Ok(Arc::new(App {
+        *engine_slot.write().unwrap() = Some(Arc::new(engine));
+        let app = Arc::new(App {
             opts,
-            engine: RwLock::new(Arc::new(engine)),
+            engine: engine_slot,
+            hub: hub.clone(),
+            says,
             log,
             hands_free: Mutex::new(None),
             one_shot: Mutex::new(None),
             last_resolution: last,
-            handle,
-        }))
+            handle: handle.clone(),
+        });
+        let weak = Arc::downgrade(&hub);
+        let expiring = app.last_resolution.clone();
+        handle.spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                match weak.upgrade() {
+                    Some(h) => {
+                        h.prune(mrmanatee_player::hub::PAGE_TIMEOUT);
+                        if h.expire_queue(mrmanatee_player::hub::QUEUE_TTL) {
+                            *expiring.lock().unwrap() = None;
+                        }
+                    }
+                    None => break,
+                }
+            }
+        });
+        Ok(app)
+    }
+
+    /// What the hub tells the rest of the app: commands for pages and state
+    /// changes go to the event log; a blocked start or an unplayable queue is
+    /// said aloud.
+    fn hub_sink(
+        log: Arc<EventLog>,
+        engine: Arc<RwLock<Option<Arc<Engine>>>>,
+        hub: Arc<std::sync::OnceLock<std::sync::Weak<Hub>>>,
+        handle: tokio::runtime::Handle,
+    ) -> Arc<dyn Fn(HubEvent) + Send + Sync> {
+        Arc::new(move |e: HubEvent| {
+            let announce = |say: Say| {
+                if let Some(engine) = engine.read().unwrap().clone() {
+                    handle.spawn(async move { engine.say(say).await });
+                }
+            };
+            match e {
+                HubEvent::Command { target, cmd } => {
+                    log.push(json!({"type": "page_command", "target": target, "cmd": cmd}))
+                }
+                HubEvent::Changed => {
+                    if let Some(h) = hub.get().and_then(std::sync::Weak::upgrade) {
+                        log.push(json!({"type": "player", "player": h.snapshot()}));
+                    }
+                }
+                HubEvent::ItemRefused { index, code } => {
+                    log.push(json!({"type": "item_refused", "index": index, "code": code}))
+                }
+                HubEvent::Blocked { .. } => announce(Say::attention(BLOCKED_SAY)),
+                HubEvent::NothingPlayable => announce(Say::error(
+                    "None of those results can be played in an embedded player. Try another request.",
+                )),
+            }
+        })
     }
 
     fn build_engine(
@@ -256,18 +393,33 @@ impl App {
         cfg: Config,
         log: &Arc<EventLog>,
         last: &Arc<Mutex<Option<Value>>>,
+        hub: &Arc<Hub>,
+        says: &Arc<Mutex<Says>>,
     ) -> Result<Engine> {
-        Engine::new(
+        hub.configure(cfg.music.volume_step, cfg.music.duck_percent);
+        let engine = Engine::new(
             cfg,
             opts.platform,
             opts.launcher.clone(),
-            make_sink(log.clone(), last.clone()),
+            make_sink(log.clone(), last.clone(), hub.clone(), says.clone()),
             opts.dry_run,
-        )
+        )?;
+        Ok(engine.with_player(hub.clone(), opts.ui_opener.clone()))
+    }
+
+    /// The error is shown and said (an earcon without a speech model).
+    fn fail_aloud(&self, e: &Error) {
+        let engine = self.engine();
+        let e = Error::Other(e.user_message());
+        self.handle.spawn(async move { engine.fail_say(&e).await });
     }
 
     pub fn engine(&self) -> Arc<Engine> {
-        self.engine.read().unwrap().clone()
+        self.engine
+            .read()
+            .unwrap()
+            .clone()
+            .expect("the engine is set when the app is built")
     }
 
     pub fn config(&self) -> Config {
@@ -320,7 +472,33 @@ impl App {
             config_path: self.opts.config_path.display().to_string(),
             last_event: self.log.last_id(),
             last_resolution: self.last_resolution.lock().unwrap().clone(),
+            player: self.hub.snapshot(),
+            app_id: APP_ID,
+            terms_url: YOUTUBE_TERMS_URL,
+            listen: e.stats(),
+            listening_in_windows: e.playing(),
         }
+    }
+
+    pub fn hub(&self) -> &Arc<Hub> {
+        &self.hub
+    }
+
+    /// Audio of a spoken reply, while it is still kept.
+    pub fn say_audio(&self, id: u64) -> Option<Vec<u8>> {
+        let st = self.says.lock().unwrap();
+        st.items
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, a)| a.clone())
+    }
+
+    pub fn register_page(&self, page: &str, visible: bool) -> bool {
+        self.hub.register(page, visible).active
+    }
+
+    pub fn page_report(&self, page: &str, report: Report) -> bool {
+        self.hub.report(page, report)
     }
 
     /// Events with an id greater than `after`; waits up to `wait` for one.
@@ -350,16 +528,24 @@ impl App {
         let current = self.config();
         let mut value = serde_json::to_value(&current).map_err(|e| Error::Config(e.to_string()))?;
         merge(&mut value, patch);
-        let next: Config = serde_json::from_value(value)
+        let mut next: Config = serde_json::from_value(value)
             .map_err(|e| Error::Config(format!("settings not understood: {e}")))?;
+        // It is where the API key is sent: only the config file sets it.
+        next.music.youtube_api_base = current.music.youtube_api_base.clone();
         let next = next.cleaned();
         WakeMatcher::new(&next.wake.phrase)?;
         security::check_bind(&next.server.bind, next.server.access_key.as_deref())
             .map_err(Error::Config)?;
-        let engine =
-            Self::build_engine(&self.opts, next.clone(), &self.log, &self.last_resolution)?;
+        let engine = Self::build_engine(
+            &self.opts,
+            next.clone(),
+            &self.log,
+            &self.last_resolution,
+            &self.hub,
+            &self.says,
+        )?;
         next.save(&self.opts.config_path)?;
-        *self.engine.write().unwrap() = Arc::new(engine);
+        *self.engine.write().unwrap() = Some(Arc::new(engine));
         Ok(self.snapshot())
     }
 
@@ -433,7 +619,7 @@ impl App {
                 Ok(l) => *slot = Some(l),
                 Err(e) => {
                     drop(slot);
-                    self.engine().fail(&e);
+                    self.fail_aloud(&e);
                     return Err(e);
                 }
             }
@@ -481,7 +667,7 @@ impl App {
             Ok(l) => *slot = Some(l),
             Err(e) => {
                 drop(slot);
-                engine.fail(&e);
+                self.fail_aloud(&e);
                 return Err(e);
             }
         }

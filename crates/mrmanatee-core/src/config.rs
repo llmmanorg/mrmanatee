@@ -24,6 +24,27 @@ pub struct Config {
     pub music: MusicConfig,
     pub audio: AudioConfig,
     pub server: ServerConfig,
+    pub ui: UiConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiConfig {
+    /// Open the web UI when the program starts. It is opened anyway by the
+    /// first play command when no page is connected.
+    pub open_on_start: bool,
+    /// How the program opens the web UI itself: `app` is a window of an
+    /// installed browser started with autoplay permitted for this page (its
+    /// own profile, no tabs); `default` is the system's default browser.
+    pub launch: UiLaunch,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiLaunch {
+    #[default]
+    App,
+    Default,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,12 +53,17 @@ pub struct AudioConfig {
     /// Start listening for the wake phrase as soon as the program starts. The
     /// web UI always shows whether the microphone is live and can switch it off.
     pub listen_on_start: bool,
+    /// While the embedded player plays sound, listen in overlapping windows
+    /// so that the wake phrase works over singing (ADR 0002). Off: the
+    /// listener always waits for silence, which music with a voice never gives.
+    pub listen_while_playing: bool,
 }
 
 impl Default for AudioConfig {
     fn default() -> Self {
         AudioConfig {
             listen_on_start: true,
+            listen_while_playing: true,
         }
     }
 }
@@ -94,11 +120,49 @@ pub struct LlmmanConfig {
     pub timeout_secs: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+/// How a play request is carried out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackMode {
+    /// Inside the web page, in the provider's official embedded player.
+    #[default]
+    Embedded,
+    /// Hand the request to the official YouTube Music client.
+    Handoff,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MusicConfig {
-    /// Optional YouTube Data API v3 key supplied by the user.
+    /// YouTube Data API v3 key supplied by the user. Needed to search.
     pub youtube_api_key: Option<String>,
+    pub playback: PlaybackMode,
+    /// The user has read and accepted the YouTube Terms of Service and the
+    /// privacy policy that the embedded player and the Data API come with.
+    pub terms_accepted: bool,
+    /// Items fetched per spoken request (one search call).
+    pub queue_size: u8,
+    /// Volume percentage step for "louder" and "quieter".
+    pub volume_step: u8,
+    /// Player volume percentage while the assistant listens or speaks.
+    pub duck_percent: u8,
+    /// Address of the YouTube Data API. Only for tests and demos that serve
+    /// labelled fixtures; leave unset to use the official endpoint.
+    pub youtube_api_base: Option<String>,
+}
+
+impl Default for MusicConfig {
+    fn default() -> Self {
+        MusicConfig {
+            youtube_api_key: None,
+            playback: PlaybackMode::Embedded,
+            terms_accepted: false,
+            queue_size: 10,
+            youtube_api_base: None,
+            volume_step: 10,
+            duck_percent: 20,
+        }
+    }
 }
 
 impl Default for WakeConfig {
@@ -176,10 +240,14 @@ impl Config {
         if self.wake.phrase.is_empty() {
             self.wake.phrase = DEFAULT_WAKE_PHRASE.to_string();
         }
+        self.music.queue_size = self.music.queue_size.clamp(1, 25);
+        self.music.volume_step = self.music.volume_step.clamp(1, 50);
+        self.music.duck_percent = self.music.duck_percent.min(100);
         for key in [
             &mut self.llmman.api_key,
             &mut self.llmman.tts_model,
             &mut self.music.youtube_api_key,
+            &mut self.music.youtube_api_base,
             &mut self.server.access_key,
         ] {
             if key.as_deref().map(str::trim) == Some("") {
@@ -246,6 +314,16 @@ mod tests {
         let back = Config::load(&path).unwrap().cleaned();
         assert_eq!(back.wake.phrase, "Alexa");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn embedded_playback_is_the_default_and_terms_are_not_accepted() {
+        let c = Config::default();
+        assert_eq!(c.music.playback, PlaybackMode::Embedded);
+        assert!(!c.music.terms_accepted);
+        let h = Config::from_toml("[music]\nplayback = \"handoff\"\n").unwrap();
+        assert_eq!(h.music.playback, PlaybackMode::Handoff);
+        assert!(Config::from_toml("[music]\nplayback = \"x\"\n").is_err());
     }
 
     #[test]

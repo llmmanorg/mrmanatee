@@ -63,8 +63,14 @@ fn write_measure(key: &str, value: Value) {
 #[tokio::test]
 #[ignore = "needs a running llmman: set MRMANATEE_TEST_LLMMAN_URL"]
 async fn spoken_mr_manatee_play_nirvana_resolves_to_a_nirvana_search() {
+    // This test covers the hand-off path; the embedded path is covered by the
+    // browser checks.
     let cfg = Config {
         llmman: llmman_config(),
+        music: mrmanatee_core::MusicConfig {
+            playback: mrmanatee_core::PlaybackMode::Handoff,
+            ..Default::default()
+        },
         ..Config::default()
     };
     let launcher = Arc::new(RecordingLauncher::default());
@@ -240,6 +246,17 @@ async fn intent_accuracy() {
                             .is_some_and(|g| g.contains(&q) || q.contains(&g)),
                         None => true,
                     }
+            }
+            (Intent::Control(t), "playback.control") => {
+                let name = case["command"].as_str().unwrap();
+                let level = case.get("level").and_then(Value::as_u64).map(|l| l as u8);
+                let want = match mrmanatee_core::Transport::from_name(name).unwrap() {
+                    mrmanatee_core::Transport::SetVolume { .. } => {
+                        mrmanatee_core::Transport::SetVolume { level }
+                    }
+                    other => other,
+                };
+                *t == want
             }
             (Intent::Unsupported { .. }, "none") => true,
             _ => false,

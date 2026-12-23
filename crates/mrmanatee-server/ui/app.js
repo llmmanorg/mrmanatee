@@ -1,11 +1,12 @@
 (() => {
+  const MM = (window.MM = window.MM || {});
   const $ = (id) => document.getElementById(id);
 
   const LABELS = {
     idle: "Idle",
     listening: "Listening",
     interpreting: "Interpreting",
-    handing_off: "Handing off to YouTube Music",
+    handing_off: "Working on it",
     error: "Error",
   };
 
@@ -35,7 +36,8 @@
   function askForKey(message) {
     $("keybox").hidden = false;
     $("key-error").textContent = message || "";
-    $("key-input").focus();
+    $("keybox").scrollIntoView({ block: "start" });
+    $("key-input").focus({ preventScroll: true });
     return new Promise((resolve) => keyWaiters.push(resolve));
   }
   $("key-form").addEventListener("submit", (ev) => {
@@ -48,20 +50,24 @@
     w.forEach((r) => r());
   });
 
-  async function api(method, path, body) {
+  function authHeader() {
+    const key = storedKey();
+    return key ? { Authorization: "Bearer " + key } : {};
+  }
+
+  async function api(method, path, body, as) {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const headers = { "Content-Type": "application/json" };
-      const key = storedKey();
-      if (key) headers["Authorization"] = "Bearer " + key;
+      const headers = Object.assign({ "Content-Type": "application/json" }, authHeader());
       const resp = await fetch(path, {
         method,
         headers,
         body: method === "GET" ? undefined : JSON.stringify(body || {}),
       });
       if (resp.status === 401) {
-        await askForKey(key ? "That key was not accepted." : "");
+        await askForKey(storedKey() ? "That key was not accepted." : "");
         continue;
       }
+      if (as === "blob" && resp.ok) return resp.blob();
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.error || "request failed (" + resp.status + ")");
       return data;
@@ -73,6 +79,8 @@
 
   function describeAction(a) {
     if (!a) return "";
+    if (a.kind === "play_queue") return "Playing " + a.items.length + " items for \"" + a.query + "\" in the embedded player";
+    if (a.kind === "transport") return "Player command: " + String(a.command.command || "").replace(/_/g, " ") + (a.command.level != null ? " " + a.command.level : "");
     if (a.kind === "open_url") return "Opening " + a.url;
     if (a.kind === "android_play_from_search")
       return 'Android intent: play from search "' + a.query + '" (' + a.media_focus + ") sent to " + a.package;
@@ -88,6 +96,7 @@
         .map((k) => k + ": " + i[k]);
       return "Play music (" + (parts.join(", ") || "nothing specific") + ")";
     }
+    if (i.skill === "playback.control") return "Control the player (" + i.command.replace(/_/g, " ") + (i.level != null ? " " + i.level : "") + ")";
     return "Not a music request";
   }
 
@@ -116,12 +125,15 @@
       detail = model.note ? model.note : model.listening
         ? 'Waiting for "' + phrase + '".'
         : "Press Start listening, press Talk now, or type a command.";
+      if (!model.note && model.snap && !model.snap.config.music.terms_accepted && model.snap.config.music.playback === "embedded") {
+        detail = "Accept the YouTube terms below once, then ask for music.";
+      }
     } else if (s.state === "listening") {
       detail = "Hearing you. Keep talking, then pause.";
     } else if (s.state === "interpreting") {
       detail = model.heard ? 'Heard: "' + model.heard + '". Asking llmman what you mean.' : "Sending your words to llmman.";
     } else if (s.state === "handing_off") {
-      detail = model.resolution ? describeAction(model.resolution.action) : "Asking YouTube Music.";
+      detail = model.resolution ? describeAction(model.resolution.action) : "Working on it.";
     } else if (s.state === "error") {
       detail = s.reason;
     }
@@ -180,6 +192,13 @@
     renderListenButton();
     $("hint").innerHTML = 'Say <b>"' + escapeHtml(snap.wake_phrase) + ', play Nirvana"</b>';
     $("server-set").hidden = snap.platform !== "desktop";
+    $("terms").hidden = snap.config.music.terms_accepted || snap.config.music.playback !== "embedded";
+    $("empty-hint").textContent = '"' + snap.wake_phrase + ', play Nirvana"';
+    $("terms-gate").hidden = snap.config.music.terms_accepted || snap.config.music.playback !== "embedded";
+    if (MM.controller && MM.controller.snap) {
+      MM.controller.snap = Object.assign(MM.controller.snap, snap);
+      if (MM.syncPlayback) MM.syncPlayback().catch((e) => console.error(e));
+    }
     const src = $("source");
     src.hidden = snap.mic_source === "device";
     src.textContent = snap.mic_source === "feed"
@@ -214,6 +233,7 @@
     } else if (e.type === "resolved") {
       model.resolution = e.resolution;
     }
+    if (MM.onPlayerEvent) MM.onPlayerEvent(e);
   }
 
   async function follow(after) {
@@ -264,6 +284,14 @@
     try { await api("POST", "/api/command", { text }); } catch (_) { /* shown as error state */ }
   });
 
+  $("accept-terms").addEventListener("click", async () => {
+    try {
+      applySnapshot(await api("PUT", "/api/settings", { music: { terms_accepted: true } }));
+    } catch (err) {
+      $("state-detail").textContent = err.message;
+    }
+  });
+
   $("status").addEventListener("click", () => {
     if (model.shown && model.shown.state === "error") api("POST", "/api/dismiss").catch(() => {});
   });
@@ -300,6 +328,13 @@
     $("yt-key").placeholder = snap.secrets.youtube_api_key ? "A key is stored. Type to replace it." : "";
     $("yt-key-clear").checked = false;
     $("listen-start").checked = !!c.audio.listen_on_start;
+    $("listen-playing").checked = c.audio.listen_while_playing !== false;
+    $("open-start").checked = !!c.ui.open_on_start;
+    $("ui-launch").value = c.ui.launch;
+    $("playback").value = c.music.playback;
+    $("terms").checked = !!c.music.terms_accepted;
+    $("vol-step").value = c.music.volume_step;
+    $("duck").value = c.music.duck_percent;
     $("srv-bind").value = c.server.bind;
     $("srv-port").value = c.server.port;
     $("srv-key").value = "";
@@ -321,8 +356,14 @@
   $("open-settings").addEventListener("click", () => {
     fillSettings();
     $("settings").hidden = false;
+    $("settings").scrollIntoView({ block: "start" });
+    $("settings-title").focus({ preventScroll: true });
   });
-  $("close-settings").addEventListener("click", () => ($("settings").hidden = true));
+  function closeSettings() {
+    $("settings").hidden = true;
+    $("open-settings").scrollIntoView({ block: "nearest" });
+  }
+  $("close-settings").addEventListener("click", closeSettings);
 
   $("check").addEventListener("click", async () => {
     $("check-result").textContent = "Checking...";
@@ -344,8 +385,14 @@
         chat_model: $("chat-model").value,
         tts_model: $("tts-model").value,
       },
-      music: {},
-      audio: { listen_on_start: $("listen-start").checked },
+      music: {
+        playback: $("playback").value,
+        terms_accepted: $("terms").checked,
+        volume_step: parseInt($("vol-step").value, 10) || 10,
+        duck_percent: Math.min(100, Math.max(0, parseInt($("duck").value, 10) || 0)),
+      },
+      ui: { open_on_start: $("open-start").checked, launch: $("ui-launch").value },
+      audio: { listen_on_start: $("listen-start").checked, listen_while_playing: $("listen-playing").checked },
       server: {
         bind: $("srv-bind").value,
         allowed_hosts: $("srv-hosts").value.split(",").map((h) => h.trim()).filter(Boolean),
@@ -361,7 +408,7 @@
     if ($("srv-key").value) patch.server.access_key = $("srv-key").value;
     try {
       applySnapshot(await api("PUT", "/api/settings", patch));
-      $("settings").hidden = true;
+      closeSettings();
     } catch (err) {
       $("settings-error").textContent = err.message;
     }
@@ -371,6 +418,9 @@
     try {
       const snap = await api("GET", "/api/snapshot");
       applySnapshot(snap, true);
+      MM.authHeader = authHeader;
+      MM.storedKey = storedKey;
+      if (MM.initPlayer) await MM.initPlayer(api, snap);
       follow(snap.last_event);
     } catch (err) {
       $("state-name").textContent = "Error";

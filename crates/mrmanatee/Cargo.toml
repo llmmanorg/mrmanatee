@@ -29,6 +29,8 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 clap.workspace = true
 dirs = "6"
+auto-launch = "0.5"
+open = "5"
 
 [dev-dependencies]
 wiremock = "0.6"

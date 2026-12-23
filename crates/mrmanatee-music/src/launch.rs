@@ -19,7 +19,7 @@ impl Launcher for DesktopLauncher {
                 .map_err(|e| Error::Handoff(format!("could not open the default browser: {e}"))),
             Action::AndroidPlayFromSearch { fallback_url, .. } => open::that_detached(fallback_url)
                 .map_err(|e| Error::Handoff(format!("could not open the default browser: {e}"))),
-            Action::Reply { .. } => Ok(()),
+            Action::Reply { .. } | Action::PlayQueue { .. } | Action::Transport { .. } => Ok(()),
         }
     }
 }

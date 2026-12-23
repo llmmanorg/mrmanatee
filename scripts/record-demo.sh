@@ -8,7 +8,7 @@ source "$(dirname "$0")/docker-env.sh"
 mkdir -p "$OUT"
 MRMANATEE_TARGET=linux
 "$ROOT/scripts/docker-linux.sh" cargo build --release -p mrmanatee
-docker run --rm --network host --memory "${MRMANATEE_MEM:-4g}" \
+docker run --rm --network host --memory "${MRMANATEE_MEM:-6g}" --shm-size 1g \
   --user "$(id -u):$(id -g)" -v /etc/passwd:/etc/passwd:ro \
   -e LLMMAN_URL="$LLMMAN_URL" -e OUT=/out \
   -v "$ROOT":/work -v "$MRMANATEE_CACHE":/cache -v "$OUT":/out \
