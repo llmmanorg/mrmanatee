@@ -99,9 +99,11 @@
       frame.setAttribute("frameborder", "0");
       this.box.appendChild(frame);
       this.ready = new Promise((resolve) => {
-        this.player = new window.YT.Player("yt-frame", {
+        // Its methods exist only once it is ready.
+        const player = new window.YT.Player("yt-frame", {
           events: {
             onReady: () => {
+              this.player = player;
               this.applyVolume(opts);
               resolve(this.player);
             },
@@ -166,6 +168,11 @@
       this.reportedBlocked = false;
       const created = !this.ready;
       const p = await this.ensurePlayer(t, autoplay, opts);
+      if (this.tracks !== tracks) {
+        // Stopped while the frame loaded: its own autoplay may still start it.
+        if (!this.tracks.length) p.stopVideo();
+        return;
+      }
       this.applyVolume(opts);
       this.st = autoplay ? "buffering" : "stopped";
       if (!created) {

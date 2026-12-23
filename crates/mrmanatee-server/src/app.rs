@@ -528,8 +528,10 @@ impl App {
         let current = self.config();
         let mut value = serde_json::to_value(&current).map_err(|e| Error::Config(e.to_string()))?;
         merge(&mut value, patch);
-        let next: Config = serde_json::from_value(value)
+        let mut next: Config = serde_json::from_value(value)
             .map_err(|e| Error::Config(format!("settings not understood: {e}")))?;
+        // It is where the API key is sent: only the config file sets it.
+        next.music.youtube_api_base = current.music.youtube_api_base.clone();
         let next = next.cleaned();
         WakeMatcher::new(&next.wake.phrase)?;
         security::check_bind(&next.server.bind, next.server.access_key.as_deref())

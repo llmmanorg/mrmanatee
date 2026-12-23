@@ -16,6 +16,7 @@
     provider: null,
     providerName: "youtube",
     pending: null, // a load waiting until the player is on screen
+    loading: null, // the load the provider is getting ready
     resumeLater: false, // a resume waiting until the player is on screen
     epoch: 0, // changes when this page stops being the player
     loadGen: 0, // changes when a newer load or a stop supersedes a load
@@ -29,6 +30,7 @@
     // moment behind setVolume(), so the page keeps its own copy for restoring
     // after the music was lowered.
     volume: 100,
+    muted: false,
     lowered: false,
     titleTimer: null,
     heartbeat: null,
@@ -125,17 +127,35 @@
     return p;
   }
 
+  // The volume to play at now: the user's, or lower while something ducks it.
+  const level = () => (C.ducks.size > 0 ? Math.min(C.volume, ...C.ducks.values()) : C.volume);
+
+  // Keeps an autoplayed load until the player is on screen.
+  function defer(cmd) {
+    C.pending = cmd;
+    reportBlocked(
+      "hidden",
+      "This page is hidden. Bring the Mr. Manatee window to the front and the music starts."
+    );
+  }
+
   async function applyLoad(cmd, gen) {
+    // Pause and resume change `autoplay` of the load that is on its way.
+    C.loading = cmd;
     let p = await ensureProvider();
     // A mount begun before this page last changed owner ends empty.
     if (!p && gen === C.loadGen) p = await ensureProvider();
     if (!p || gen !== C.loadGen) return;
-    C.volume = cmd.volume;
-    await p.playQueue(cmd.tracks, cmd.index, {
-      autoplay: cmd.autoplay,
-      volume: C.ducks.size > 0 ? Math.min(C.volume, ...C.ducks.values()) : C.volume,
-      muted: cmd.muted,
-    });
+    const autoplay = cmd.autoplay;
+    if (autoplay && !onScreen()) return defer(cmd);
+    await p.playQueue(cmd.tracks, cmd.index, { autoplay, volume: level(), muted: C.muted });
+    if (gen !== C.loadGen) return;
+    C.loading = null;
+    // Commands that arrived while the player was getting ready.
+    p.setVolume(level());
+    if (C.muted) p.mute();
+    else p.unmute();
+    if (autoplay && !cmd.autoplay) p.pause();
     reportState();
     renderNow();
   }
@@ -145,14 +165,9 @@
   async function load(cmd) {
     const gen = ++C.loadGen;
     C.resumeLater = false;
-    if (cmd.autoplay && !onScreen()) {
-      C.pending = cmd;
-      reportBlocked(
-        "hidden",
-        "This page is hidden. Bring the Mr. Manatee window to the front and the music starts."
-      );
-      return;
-    }
+    C.volume = cmd.volume;
+    C.muted = cmd.muted;
+    if (cmd.autoplay && !onScreen()) return defer(cmd);
     C.pending = null;
     await applyLoad(cmd, gen);
   }
@@ -162,6 +177,8 @@
     if (C.pending) {
       const cmd = C.pending;
       C.pending = null;
+      C.resumeLater = false;
+      if (!cmd.autoplay) hideBanner();
       applyLoad(cmd, C.loadGen).catch((e) => console.error(e));
     } else if (C.resumeLater) {
       C.resumeLater = false;
@@ -172,22 +189,23 @@
   function setDuck(source, on, percent) {
     if (on) C.ducks.set(source, percent);
     else C.ducks.delete(source);
-    const p = C.provider;
-    if (!p) return;
-    p.setVolume(C.ducks.size > 0 ? Math.min(C.volume, ...C.ducks.values()) : C.volume);
+    if (C.provider) C.provider.setVolume(level());
   }
 
   function execute(cmd) {
     const p = C.provider;
+    const next = C.pending || C.loading;
     switch (cmd.cmd) {
       case "load":
         load(cmd).catch((e) => console.error(e));
         return;
       case "pause":
         C.resumeLater = false;
+        if (next) next.autoplay = false;
         p && p.pause();
         break;
       case "resume":
+        if (next) next.autoplay = true;
         if (!onScreen()) {
           C.resumeLater = true;
           return;
@@ -196,16 +214,17 @@
         break;
       case "stop":
         C.pending = null;
+        C.loading = null;
         C.resumeLater = false;
         C.loadGen++;
         p && p.stop();
         break;
       case "set_volume":
         C.volume = cmd.level;
-        if (p) p.setVolume(C.ducks.size > 0 ? Math.min(C.volume, ...C.ducks.values()) : C.volume);
+        if (p) p.setVolume(level());
         break;
-      case "mute": p && p.mute(); break;
-      case "unmute": p && p.unmute(); break;
+      case "mute": C.muted = true; p && p.mute(); break;
+      case "unmute": C.muted = false; p && p.unmute(); break;
       case "duck": setDuck("wake", cmd.on, cmd.percent); break;
       case "deactivate":
         setActive(false);
@@ -228,6 +247,7 @@
     C.loadGen++;
     C.say.playing.forEach((stop) => stop());
     C.pending = null;
+    C.loading = null;
     C.resumeLater = false;
     if (C.provider) {
       C.provider.stop();

@@ -320,6 +320,8 @@ launch = "{'app' if a.browser == 'chromium' else 'default'}"
     app = subprocess.Popen([a.app, "serve", "--port", str(a.port), "--audio-feed-dir", work + "/feed"],
                            env=env, stdout=open(work + "/app.log", "w"), stderr=subprocess.STDOUT)
     if not wait(lambda: app.poll() is not None or owns_listener(app.pid, a.port), 30) or app.poll() is not None:
+        app.kill()
+        app.wait()
         sys.exit("the program did not start:\n" + open(work + "/app.log").read()[-2000:])
 
     procs = [app]
